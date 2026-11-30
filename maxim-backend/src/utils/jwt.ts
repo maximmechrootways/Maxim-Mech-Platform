@@ -65,6 +65,17 @@ export const verifyCalendarConnectState = (state: string): { userId: string } =>
     return { userId: decoded.userId }
 }
 
+/** Short-lived state token for Google Drive OAuth connect. */
+export const signDriveConnectState = (userId: string): string => {
+    return jwt.sign({ userId, purpose: 'google-drive-connect' }, JWT_SECRET, { expiresIn: '10m' })
+}
+
+export const verifyDriveConnectState = (state: string): { userId: string } => {
+    const decoded = jwt.verify(state, JWT_SECRET) as { userId: string; purpose?: string }
+    if (decoded.purpose !== 'google-drive-connect' || !decoded.userId) throw new Error('Invalid state')
+    return { userId: decoded.userId }
+}
+
 export const generateRefreshToken = async (userId: string): Promise<string> => {
     const token = uuidv4()
     const expiresAt = new Date()

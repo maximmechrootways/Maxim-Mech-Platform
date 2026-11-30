@@ -45,6 +45,7 @@ const BACKEND_PATH_PREFIXES = [
   "/outgoing-invoices",
   "/hr-todo",
   "/google-calendar",
+  "/google-drive",
   "/notifications",
   "/composio",
   "/hazard-review",

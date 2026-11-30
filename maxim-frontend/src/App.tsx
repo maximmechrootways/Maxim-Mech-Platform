@@ -108,6 +108,7 @@ import { CurrentProjectFoldersPage } from '@/pages/estimating/CurrentProjectFold
 import { LocalArchiveDirectory } from '@/pages/estimating/LocalArchiveDirectory'
 import { LocalArchiveJobPage } from '@/pages/estimating/LocalArchiveJobPage'
 import { LocalArchiveProjectPage } from '@/pages/estimating/LocalArchiveProjectPage'
+import { DrivePage } from '@/pages/drive/DrivePage'
 import { CurrentProjectFolderFilesPage } from '@/pages/estimating/CurrentProjectFolderFilesPage'
 
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: string[] }) {
@@ -405,6 +406,7 @@ export default function App() {
           <Route path="admin/notifications" element={<ProtectedRoute roles={['owner', 'hr']}><AdminNotifications /></ProtectedRoute>} />
           <Route path="admin/audit-log" element={<ProtectedRoute roles={['owner', 'hr']}><AuditLog /></ProtectedRoute>} />
           <Route path="hq/quality-findings" element={<ProtectedRoute roles={['owner', 'hr']}><QualityFindingsPage /></ProtectedRoute>} />
+          <Route path="drive" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor', 'labourer']}><DrivePage /></ProtectedRoute>} />
           <Route path="incoming-invoices" element={<ProtectedRoute roles={['owner', 'hr']}><IncomingInvoicesList /></ProtectedRoute>} />
           <Route path="incoming-invoices/:id" element={<ProtectedRoute roles={['owner', 'hr']}><IncomingInvoiceDetail /></ProtectedRoute>} />
           <Route path="outgoing-invoices" element={<ProtectedRoute roles={['owner', 'hr']}><OutgoingInvoicesList /></ProtectedRoute>} />

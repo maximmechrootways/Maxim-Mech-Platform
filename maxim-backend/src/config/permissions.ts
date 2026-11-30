@@ -33,6 +33,12 @@ export const PERMISSIONS: FeaturePermission[] = [
     { feature: 'maxim_wsib', label: 'Maxim WSIB Documents', viewRoles: ['owner', 'hr'], manageRoles: ['owner', 'hr'] },
     { feature: 'documents', label: 'Documents', viewRoles: ['owner', 'hr', 'supervisor', 'labourer', 'user'], manageRoles: ['owner', 'hr', 'supervisor'] },
     { feature: 'library_documents', label: 'Library Documents', viewRoles: ['owner', 'hr', 'supervisor', 'labourer', 'user'], manageRoles: ['owner', 'hr'] },
+    {
+        feature: 'google_drive',
+        label: 'Google Drive',
+        viewRoles: ['owner', 'hr', 'supervisor', 'labourer', 'user'],
+        manageRoles: ['owner', 'hr'],
+    },
     { feature: 'templates', label: 'Templates & Signable Forms', viewRoles: ['owner', 'hr'], manageRoles: ['owner', 'hr'] },
     { feature: 'submissions', label: 'Form Submissions', viewRoles: ['owner', 'hr', 'supervisor'], manageRoles: ['owner', 'hr', 'supervisor'] },
     { feature: 'users', label: 'User Management', viewRoles: ['owner', 'hr'], manageRoles: ['owner', 'hr'] },

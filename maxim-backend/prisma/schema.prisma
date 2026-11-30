@@ -44,6 +44,16 @@ model User {
   lastLogin                  DateTime?
   googleCalendarRefreshToken String? // Google Calendar API (each user connects their own)
   googleCalendarConnectedAt  DateTime?
+  /// Platform Google Drive connector (OAuth). One Owner/HR account holds the refresh token used for all Drive ops.
+  googleDriveRefreshToken      String?
+  googleDriveConnectedAt       DateTime?
+  /// Google account email from OAuth (may differ from Maxim login email)
+  googleDriveAccountEmail      String?
+  /// "Maxim Platform" root folder ID (under My Drive or a Shared Drive)
+  googleDriveRootFolderId      String?
+  /// Selected Shared Drive ID (null = My Drive). Chosen in UI after connect — not from .env.
+  googleDriveSharedDriveId     String?
+  googleDriveSharedDriveName   String?
   emailNotificationsEnabled  Boolean   @default(true)
   uiPreferences              Json      @default("{}")
   composioUserId             String?
@@ -107,6 +117,8 @@ model User {
   estimationProjectFilesUploaded    EstimationProjectFile[] @relation("EstimationProjectFileUploader")
   incomingInvoicesReviewed       IncomingInvoice[]                @relation("IncomingInvoiceReviewer")
   outgoingInvoicesReviewed       OutgoingInvoice[]                @relation("OutgoingInvoiceReviewer")
+  driveFoldersCreated            DriveFolder[]                    @relation("DriveFolderCreator")
+  driveFilesUploaded             DriveFile[]                      @relation("DriveFileUploader")
 }
 
 enum EstimationPricingFolder {
@@ -485,6 +497,8 @@ model Job {
   employeeWorkSessions          EmployeeWorkSession[]
   incomingInvoices              IncomingInvoice[]
   outgoingInvoices              OutgoingInvoice[]
+  /// 1:1 Google Drive project root (seeded template). Null until created from Drive menu.
+  driveRootFolder               DriveFolder?
 
   @@index([siteId])
   @@index([createdById])
@@ -884,6 +898,51 @@ model SignatureRequest {
   status          String @default("pending") // pending | completed
 
   @@index([status])
+}
+
+// --- Google Drive (Maxim-indexed; only files/folders created via the platform) ---
+model DriveFolder {
+  id            String   @id @default(uuid())
+  name          String
+  parentId      String?
+  parent        DriveFolder?  @relation("DriveFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children      DriveFolder[] @relation("DriveFolderTree")
+  /// Google Drive folder ID
+  driveFolderId String
+  /// Set only on the project root folder (one job → one Drive project root)
+  jobId         String?  @unique
+  job           Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  isProjectRoot Boolean  @default(false)
+  createdById   String
+  createdBy     User     @relation("DriveFolderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime @default(now())
+
+  files DriveFile[]
+
+  @@index([parentId])
+  @@index([driveFolderId])
+}
+
+model DriveFile {
+  id               String   @id @default(uuid())
+  name             String
+  folderId         String?
+  folder           DriveFolder? @relation(fields: [folderId], references: [id], onDelete: Cascade)
+  /// Google Drive file ID
+  driveFileId      String
+  mimeType         String?
+  sizeBytes        Int?
+  uploadedById     String
+  uploadedBy       User     @relation("DriveFileUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  /// restricted = Owner/HR only (+ explicit shares); everyone = all authenticated roles that can open Drive
+  visibility       String   @default("restricted")
+  visibleToUserIds Json     @default("[]")
+  visibleToRoles   Json     @default("[]")
+  createdAt        DateTime @default(now())
+
+  @@index([folderId])
+  @@index([driveFileId])
+  @@index([visibility])
 }
 
 // User-created folders for project documents (per job, optional nesting)

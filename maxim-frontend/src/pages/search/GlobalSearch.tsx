@@ -35,6 +35,7 @@ const APP_PAGES: { to: string; label: string; roles?: UserRole[] }[] = [
   { to: '/my-jobs', label: 'My Jobs', roles: ['supervisor'] },
   { to: '/daily-forms', label: 'Daily Forms', roles: ['supervisor', 'labourer'] },
   { to: '/library', label: 'Forms & Documents' },
+  { to: '/drive', label: 'Drive', roles: ['owner', 'hr', 'supervisor', 'labourer'] },
   { to: '/safety', label: 'Health & Safety' },
   { to: '/injury-reports', label: 'Injury Reports', roles: ['owner', 'hr', 'supervisor'] },
   { to: '/certificates', label: 'Certificates', roles: ['owner', 'hr', 'supervisor'] },
