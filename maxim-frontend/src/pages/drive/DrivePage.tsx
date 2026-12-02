@@ -8,6 +8,7 @@ import {
   deleteDriveFile,
   deleteDriveFolder,
   disconnectDrive,
+  fetchAllDriveFolders,
   fetchDriveAuthUrl,
   fetchDriveContents,
   fetchDriveFileBlob,
@@ -15,12 +16,15 @@ import {
   fetchDriveJobs,
   fetchDriveStatus,
   fetchSharedDrives,
+  moveDriveFile,
+  moveDriveFolder,
   renameDriveFolder,
   selectDriveTarget,
   shareDriveFile,
   uploadDriveFile,
   type DriveFile,
   type DriveFolder,
+  type DriveFolderOption,
   type DriveJobOption,
   type DrivePathItem,
   type DriveStatus,
@@ -187,6 +191,14 @@ export function DrivePage() {
   const [shareUserIds, setShareUserIds] = useState<string[]>([])
   const [shareUsers, setShareUsers] = useState<{ id: string; name: string }[]>([])
   const [shareSaving, setShareSaving] = useState(false)
+
+  const [moveTarget, setMoveTarget] = useState<
+    { kind: 'folder'; item: DriveFolder } | { kind: 'file'; item: DriveFile } | null
+  >(null)
+  const [moveFolders, setMoveFolders] = useState<DriveFolderOption[]>([])
+  const [moveFoldersLoading, setMoveFoldersLoading] = useState(false)
+  const [moveDestId, setMoveDestId] = useState<string>('root')
+  const [moveSaving, setMoveSaving] = useState(false)
 
   const roleCanManage = user?.role === 'owner' || user?.role === 'hr'
   const manage = canManage || roleCanManage
@@ -568,6 +580,46 @@ export function DrivePage() {
       alert(errMessage(err, 'Failed to update sharing'))
     } finally {
       setShareSaving(false)
+    }
+  }
+
+  const openMoveDialog = async (
+    target: { kind: 'folder'; item: DriveFolder } | { kind: 'file'; item: DriveFile },
+  ) => {
+    setMoveTarget(target)
+    const currentParent = target.kind === 'folder' ? target.item.parentId : target.item.folderId
+    setMoveDestId(currentParent ?? 'root')
+    setMoveFoldersLoading(true)
+    try {
+      const list = await fetchAllDriveFolders()
+      setMoveFolders(list)
+    } catch (err) {
+      alert(errMessage(err, 'Failed to load folders'))
+      setMoveTarget(null)
+    } finally {
+      setMoveFoldersLoading(false)
+    }
+  }
+
+  const submitMove = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!moveTarget) return
+    const destId = moveDestId === 'root' ? null : moveDestId
+    setMoveSaving(true)
+    try {
+      if (moveTarget.kind === 'folder') {
+        await moveDriveFolder(moveTarget.item.id, destId)
+      } else {
+        await moveDriveFile(moveTarget.item.id, destId)
+      }
+      const destName = destId ? moveFolders.find((f) => f.id === destId)?.name || 'folder' : 'Drive root'
+      setBanner(`Moved “${moveTarget.item.name}” to ${destName}.`)
+      setMoveTarget(null)
+      await loadContents()
+    } catch (err) {
+      alert(errMessage(err, 'Failed to move item'))
+    } finally {
+      setMoveSaving(false)
     }
   }
 
@@ -1037,6 +1089,13 @@ export function DrivePage() {
                               <button
                                 type="button"
                                 className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
+                                onClick={() => openMoveDialog({ kind: 'folder', item: folder })}
+                              >
+                                Move
+                              </button>
+                              <button
+                                type="button"
+                                className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
                                 onClick={() => {
                                   setRenamingFolderId(folder.id)
                                   setRenameValue(folder.name)
@@ -1111,6 +1170,14 @@ export function DrivePage() {
                         </button>
                         {manage && (
                           <>
+                            <button
+                              type="button"
+                              className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
+                              disabled={fileActionId === file.id}
+                              onClick={() => openMoveDialog({ kind: 'file', item: file })}
+                            >
+                              Move
+                            </button>
                             <button
                               type="button"
                               className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
@@ -1224,6 +1291,122 @@ export function DrivePage() {
                     variant="outline"
                     disabled={shareSaving}
                     onClick={() => setShareFileTarget(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {moveTarget && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+              onClick={() => !moveSaving && setMoveTarget(null)}
+              role="presentation"
+            >
+              <form
+                onSubmit={submitMove}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg rounded-2xl border border-neutral-200 bg-white p-5 shadow-xl dark:border-neutral-700 dark:bg-neutral-950"
+              >
+                <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+                  Move {moveTarget.kind === 'folder' ? 'folder' : 'file'}
+                </h2>
+                <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400 truncate">
+                  {moveTarget.item.name}
+                </p>
+                {moveFoldersLoading ? (
+                  <p className="mt-4 text-sm text-neutral-500">Loading folders…</p>
+                ) : (
+                  <div className="mt-4">
+                    <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
+                      Destination folder
+                    </label>
+                    <select
+                      value={moveDestId}
+                      onChange={(e) => setMoveDestId(e.target.value)}
+                      className="w-full min-h-[44px] px-3 rounded-xl border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
+                    >
+                      {(() => {
+                        const currentParent =
+                          moveTarget.kind === 'folder' ? moveTarget.item.parentId : moveTarget.item.folderId
+                        const blocked = new Set<string>()
+                        if (moveTarget.kind === 'folder') {
+                          const childrenByParent = new Map<string, string[]>()
+                          for (const f of moveFolders) {
+                            if (f.parentId) {
+                              const arr = childrenByParent.get(f.parentId) ?? []
+                              arr.push(f.id)
+                              childrenByParent.set(f.parentId, arr)
+                            }
+                          }
+                          const stack = [moveTarget.item.id]
+                          while (stack.length) {
+                            const id = stack.pop()!
+                            if (blocked.has(id)) continue
+                            blocked.add(id)
+                            for (const childId of childrenByParent.get(id) ?? []) stack.push(childId)
+                          }
+                        }
+
+                        const byParent = new Map<string | null, DriveFolderOption[]>()
+                        for (const f of moveFolders) {
+                          const key = f.parentId ?? null
+                          const arr = byParent.get(key) ?? []
+                          arr.push(f)
+                          byParent.set(key, arr)
+                        }
+                        const ordered: { id: string; label: string; disabled: boolean }[] = [
+                          {
+                            id: 'root',
+                            label: currentParent === null ? 'Drive (current location)' : 'Drive (root)',
+                            disabled: false,
+                          },
+                        ]
+                        const walk = (parentId: string | null, depth: number) => {
+                          const kids = (byParent.get(parentId) ?? []).sort((a, b) => a.name.localeCompare(b.name))
+                          for (const k of kids) {
+                            if (blocked.has(k.id)) continue
+                            const isCurrent = k.id === currentParent
+                            const prefix = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}└ ` : ''
+                            ordered.push({
+                              id: k.id,
+                              label: `${prefix}${k.name}${isCurrent ? ' (current location)' : ''}`,
+                              disabled: false,
+                            })
+                            walk(k.id, depth + 1)
+                          }
+                        }
+                        walk(null, 1)
+                        return ordered.map((opt) => (
+                          <option key={opt.id} value={opt.id} disabled={opt.disabled}>
+                            {opt.label}
+                          </option>
+                        ))
+                      })()}
+                    </select>
+                  </div>
+                )}
+                <div className="mt-5 flex flex-wrap gap-2">
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={
+                      moveSaving ||
+                      moveFoldersLoading ||
+                      moveDestId ===
+                        ((moveTarget.kind === 'folder' ? moveTarget.item.parentId : moveTarget.item.folderId) ?? 'root')
+                    }
+                  >
+                    {moveSaving ? 'Moving…' : 'Move here'}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={moveSaving}
+                    onClick={() => setMoveTarget(null)}
                   >
                     Cancel
                   </Button>

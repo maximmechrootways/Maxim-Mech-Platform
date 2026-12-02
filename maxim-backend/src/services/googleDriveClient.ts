@@ -301,4 +301,30 @@ export async function renameDriveItem(driveId: string, name: string): Promise<vo
     })
 }
 
+export async function moveDriveItem(driveId: string, newParentDriveId: string): Promise<void> {
+    const drive = await getDrive()
+    try {
+        const meta = await drive.files.get({
+            fileId: driveId,
+            fields: 'parents',
+            supportsAllDrives: true,
+        })
+        const previousParents = (meta.data.parents || []).filter((p) => p !== newParentDriveId).join(',')
+        if (meta.data.parents?.includes(newParentDriveId) && !previousParents) return
+        await drive.files.update({
+            fileId: driveId,
+            addParents: newParentDriveId,
+            removeParents: previousParents || undefined,
+            fields: 'id, parents',
+            supportsAllDrives: true,
+        })
+    } catch (err: any) {
+        console.error('[GoogleDrive] move failed:', err?.response?.data || err?.message)
+        throw {
+            status: err?.code === 403 ? 403 : 502,
+            message: googleApiErrorMessage(err, 'Failed to move item in Google Drive.'),
+        }
+    }
+}
+
 export { PLATFORM_ROOT_NAME }

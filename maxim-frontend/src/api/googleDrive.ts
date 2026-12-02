@@ -65,6 +65,13 @@ export type DriveJobOption = {
 
 export type DrivePathItem = { id: string; name: string }
 
+export type DriveFolderOption = {
+  id: string
+  name: string
+  parentId: string | null
+  isProjectRoot: boolean
+}
+
 export async function fetchDriveStatus(): Promise<DriveStatus> {
   const { data } = await api.get<DriveStatus>('/google-drive/status')
   return data
@@ -185,5 +192,20 @@ export async function shareDriveFile(
   payload: { visibility?: string; visibleToUserIds?: string[]; visibleToRoles?: string[] },
 ): Promise<DriveFile> {
   const { data } = await api.patch(`/google-drive/files/${fileId}/share`, payload)
+  return data
+}
+
+export async function fetchAllDriveFolders(): Promise<DriveFolderOption[]> {
+  const { data } = await api.get<DriveFolderOption[]>('/google-drive/folders/all')
+  return data
+}
+
+export async function moveDriveFolder(folderId: string, parentId: string | null): Promise<DriveFolder> {
+  const { data } = await api.post(`/google-drive/folders/${folderId}/move`, { parentId })
+  return data
+}
+
+export async function moveDriveFile(fileId: string, folderId: string | null): Promise<DriveFile> {
+  const { data } = await api.post(`/google-drive/files/${fileId}/move`, { folderId })
   return data
 }

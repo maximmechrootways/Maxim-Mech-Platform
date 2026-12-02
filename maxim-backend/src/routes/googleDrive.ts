@@ -150,6 +150,15 @@ router.get('/contents', authenticate, async (req, res, next) => {
     }
 })
 
+router.get('/folders/all', authenticate, async (req, res, next) => {
+    try {
+        const folders = await driveService.listAllFolders(req.user!.role)
+        res.json(folders)
+    } catch (e) {
+        next(e)
+    }
+})
+
 router.get('/folders/:folderId/path', authenticate, async (req, res, next) => {
     try {
         const pathItems = await driveService.getFolderPath(req.user!.id, req.user!.role, req.params.folderId)
@@ -188,6 +197,17 @@ router.delete('/folders/:folderId', authenticate, async (req, res, next) => {
     try {
         const result = await driveService.deleteFolder(req.user!.id, req.user!.role, req.params.folderId)
         res.json(result)
+    } catch (e) {
+        next(e)
+    }
+})
+
+router.post('/folders/:folderId/move', authenticate, async (req, res, next) => {
+    try {
+        const raw = req.body?.parentId
+        const parentId = raw === undefined || raw === null || raw === '' || raw === 'root' ? null : String(raw)
+        const folder = await driveService.moveFolder(req.user!.id, req.user!.role, req.params.folderId, parentId)
+        res.json(folder)
     } catch (e) {
         next(e)
     }
@@ -274,6 +294,17 @@ router.patch('/files/:fileId/share', authenticate, async (req, res, next) => {
             visibleToUserIds: req.body?.visibleToUserIds,
             visibleToRoles: req.body?.visibleToRoles,
         })
+        res.json(file)
+    } catch (e) {
+        next(e)
+    }
+})
+
+router.post('/files/:fileId/move', authenticate, async (req, res, next) => {
+    try {
+        const raw = req.body?.folderId
+        const folderId = raw === undefined || raw === null || raw === '' || raw === 'root' ? null : String(raw)
+        const file = await driveService.moveFile(req.user!.id, req.user!.role, req.params.fileId, folderId)
         res.json(file)
     } catch (e) {
         next(e)

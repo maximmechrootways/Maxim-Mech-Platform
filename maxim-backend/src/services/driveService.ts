@@ -16,6 +16,7 @@ import {
     getDrive,
     getDriveConnector,
     isDriveConfigured,
+    moveDriveItem,
     renameDriveItem,
     uploadDriveFile,
 } from './googleDriveClient'
@@ -245,6 +246,77 @@ export async function deleteFolder(userId: string, role: string, folderId: strin
     await deleteDriveItem(folder.driveFolderId)
     await prisma.driveFolder.delete({ where: { id: folderId } })
     return { ok: true }
+}
+
+export async function listAllFolders(role: string) {
+    assertCanManage(role)
+    return prisma.driveFolder.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, parentId: true, isProjectRoot: true },
+    })
+}
+
+export async function moveFolder(userId: string, role: string, folderId: string, targetParentId: string | null) {
+    assertCanManage(role)
+    const folder = await prisma.driveFolder.findUnique({ where: { id: folderId } })
+    if (!folder) throw { status: 404, message: 'Folder not found' }
+
+    const normalizedTarget = targetParentId || null
+    if (normalizedTarget === folderId) {
+        throw { status: 400, message: 'Cannot move a folder into itself' }
+    }
+    if ((folder.parentId ?? null) === normalizedTarget) {
+        return folder
+    }
+
+    // Prevent moving a folder into one of its own descendants
+    if (normalizedTarget) {
+        let cursor: string | null = normalizedTarget
+        const guard = new Set<string>()
+        while (cursor && !guard.has(cursor)) {
+            if (cursor === folderId) {
+                throw { status: 400, message: 'Cannot move a folder into one of its own subfolders' }
+            }
+            guard.add(cursor)
+            const node: { parentId: string | null } | null = await prisma.driveFolder.findUnique({
+                where: { id: cursor },
+                select: { parentId: true },
+            })
+            cursor = node?.parentId ?? null
+        }
+    }
+
+    const sibling = await prisma.driveFolder.findFirst({
+        where: { parentId: normalizedTarget, name: folder.name, NOT: { id: folderId } },
+    })
+    if (sibling) {
+        throw { status: 400, message: `A folder named "${folder.name}" already exists in the destination` }
+    }
+
+    const { dbParentId, googleParentId } = await resolveParentGoogleId(normalizedTarget)
+    await moveDriveItem(folder.driveFolderId, googleParentId)
+    return prisma.driveFolder.update({
+        where: { id: folderId },
+        data: { parentId: dbParentId },
+    })
+}
+
+export async function moveFile(userId: string, role: string, fileId: string, targetFolderId: string | null) {
+    assertCanManage(role)
+    const file = await prisma.driveFile.findUnique({ where: { id: fileId } })
+    if (!file) throw { status: 404, message: 'File not found' }
+
+    const normalizedTarget = targetFolderId || null
+    if ((file.folderId ?? null) === normalizedTarget) {
+        return file
+    }
+
+    const { dbParentId, googleParentId } = await resolveParentGoogleId(normalizedTarget)
+    await moveDriveItem(file.driveFileId, googleParentId)
+    return prisma.driveFile.update({
+        where: { id: fileId },
+        data: { folderId: dbParentId },
+    })
 }
 
 const SEED_CONCURRENCY = 4
