@@ -112,6 +112,11 @@ export async function getStatus(userId: string): Promise<{
             }
         } catch (err) {
             console.error('[GoogleDrive] failed to backfill Google account email:', err)
+            // If token was cleared due to invalid_grant, report disconnected
+            connector = (await getDriveConnector()) as typeof connector
+            if (!connector?.googleDriveRefreshToken) {
+                return { connected: false, configured: true, needsTargetSelection: false }
+            }
         }
     }
 

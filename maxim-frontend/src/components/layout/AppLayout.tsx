@@ -55,19 +55,7 @@ type NavGroup = { label?: string; items: NavItem[]; collapsible?: boolean };
 const NAV_GROUPS: NavGroup[] = [
   {
     items: [{ to: "/search", label: "Search", icon: <IconSearch /> }],
-  },
-  {
-    items: [
-      { to: "/", label: "Dashboard", icon: <IconDashboard /> },
-      { to: "/safety", label: "Bulletin Board", icon: <IconBell /> },
-      {
-        to: "/drive",
-        label: "Drive",
-        roles: ["owner", "hr", "supervisor", "labourer"],
-        icon: <IconFolder />,
-      },
-    ],
-  },
+  },  
   {
     label: "Health and safety",
     collapsible: true,
@@ -193,7 +181,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Project Document Directory",
     collapsible: true,
     items: [
-      {
+      /* {
         to: "/estimating/project-future-work",
         label: "Estimating Project Future Work",
         roles: ["owner", "hr", "supervisor"],
@@ -216,6 +204,12 @@ const NAV_GROUPS: NavGroup[] = [
         label: "Local Archive (Unlinked)",
         roles: ["owner", "hr", "supervisor"],
         icon: <IconDocumentDuplicate />,
+      }, */
+      {
+        to: "/drive",
+        label: "Projects Directory",
+        roles: ["owner", "hr", "supervisor", "labourer"],
+        icon: <IconFolder />,
       },
     ],
   },

@@ -18,6 +18,7 @@ import {
   fetchSharedDrives,
   moveDriveFile,
   moveDriveFolder,
+  renameDriveFile,
   renameDriveFolder,
   selectDriveTarget,
   shareDriveFile,
@@ -49,6 +50,10 @@ function errMessage(err: unknown, fallback: string) {
     (err as { message?: string })?.message ??
     fallback
   )
+}
+
+function isDriveReconnectError(message: string) {
+  return /reconnect|connection expired|invalid_grant|revoked/i.test(message)
 }
 
 function formatBytes(bytes: number | null | undefined): string {
@@ -170,6 +175,7 @@ export function DrivePage() {
   const [jobsLoading, setJobsLoading] = useState(false)
 
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null)
+  const [renamingFileId, setRenamingFileId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [renaming, setRenaming] = useState(false)
 
@@ -213,6 +219,14 @@ export function DrivePage() {
       setError(errMessage(err, 'Failed to load Drive status'))
     } finally {
       setStatusLoading(false)
+    }
+  }, [])
+
+  const alertDriveError = useCallback(async (err: unknown, fallback: string) => {
+    const message = errMessage(err, fallback)
+    alert(message)
+    if (isDriveReconnectError(message)) {
+      window.location.reload()
     }
   }, [])
 
@@ -390,7 +404,24 @@ export function DrivePage() {
       setRenameValue('')
       await loadContents()
     } catch (err) {
-      alert(errMessage(err, 'Failed to rename folder'))
+      await alertDriveError(err, 'Failed to rename folder')
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const submitRenameFile = async () => {
+    if (!renamingFileId) return
+    const name = renameValue.trim()
+    if (!name) return
+    setRenaming(true)
+    try {
+      await renameDriveFile(renamingFileId, name)
+      setRenamingFileId(null)
+      setRenameValue('')
+      await loadContents()
+    } catch (err) {
+      await alertDriveError(err, 'Failed to rename file')
     } finally {
       setRenaming(false)
     }
@@ -440,10 +471,16 @@ export function DrivePage() {
           })
           updateUpload(item.id, { status: 'done', progress: 100 })
         } catch (err) {
+          const message = errMessage(err, 'Upload failed')
           updateUpload(item.id, {
             status: 'error',
-            error: errMessage(err, 'Upload failed'),
+            error: message,
           })
+          if (isDriveReconnectError(message)) {
+            alert(message)
+            window.location.reload()
+            break
+          }
         }
       }
       await loadContents()
@@ -501,7 +538,7 @@ export function DrivePage() {
       const blob = await fetchDriveFileBlob(file.id)
       quickViewBlob(blob)
     } catch (err) {
-      alert(errMessage(err, 'Failed to open file'))
+      await alertDriveError(err, 'Failed to open file')
     } finally {
       setFileActionId(null)
     }
@@ -513,7 +550,7 @@ export function DrivePage() {
       const blob = await fetchDriveFileBlob(file.id, { download: true })
       downloadBlob(blob, file.name)
     } catch (err) {
-      alert(errMessage(err, 'Failed to download file'))
+      await alertDriveError(err, 'Failed to download file')
     } finally {
       setFileActionId(null)
     }
@@ -617,7 +654,7 @@ export function DrivePage() {
       setMoveTarget(null)
       await loadContents()
     } catch (err) {
-      alert(errMessage(err, 'Failed to move item'))
+      await alertDriveError(err, 'Failed to move item')
     } finally {
       setMoveSaving(false)
     }
@@ -636,28 +673,6 @@ export function DrivePage() {
               : 'Files shared with you through Maxim. Open and download here — Google Drive stays behind the scenes.'}
           </p>
         </div>
-        {!statusLoading && status?.configured && (
-          <div className="flex flex-wrap items-center gap-2">
-            {status.connected ? (
-              <>
-                <span className="text-sm text-neutral-500 dark:text-neutral-400">
-                  Connected
-                  {status.connectedBy ? ` as ${status.connectedBy.email}` : ''}
-                  {status.target?.label ? ` · ${status.target.label}` : ''}
-                </span>
-                {manage && (
-                  <Button type="button" variant="outline" size="sm" onClick={handleDisconnect}>
-                    Disconnect
-                  </Button>
-                )}
-              </>
-            ) : manage ? (
-              <Button type="button" size="sm" onClick={handleConnect}>
-                Connect Google Drive
-              </Button>
-            ) : null}
-          </div>
-        )}
       </div>
 
       {banner && (
@@ -823,7 +838,7 @@ export function DrivePage() {
               New folder
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={openProjectDirModal}>
-              Create project directory
+              Create project directory structure
             </Button>
             <Button
               type="button"
@@ -1097,19 +1112,20 @@ export function DrivePage() {
                                 type="button"
                                 className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
                                 onClick={() => {
+                                  setRenamingFileId(null)
                                   setRenamingFolderId(folder.id)
                                   setRenameValue(folder.name)
                                 }}
                               >
                                 Rename
                               </button>
-                              <button
+                              {/* <button
                                 type="button"
                                 className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                                 onClick={() => handleDeleteFolder(folder)}
                               >
                                 Delete
-                              </button>
+                              </button> */}
                             </>
                           ) : (
                             <span className="text-xs text-neutral-400">—</span>
@@ -1124,10 +1140,36 @@ export function DrivePage() {
                       className="hover:bg-neutral-50/80 dark:hover:bg-neutral-900/50 transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-2 font-medium text-neutral-900 dark:text-white">
-                          <FileTypeIcon name={file.name} />
-                          {file.name}
-                        </span>
+                        {renamingFileId === file.id ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <FileTypeIcon name={renameValue || file.name} />
+                            <input
+                              className="rounded-lg border border-neutral-300 bg-white px-2 py-1.5 text-sm dark:border-neutral-600 dark:bg-neutral-900 min-w-[200px]"
+                              value={renameValue}
+                              onChange={(e) => setRenameValue(e.target.value)}
+                              autoFocus
+                            />
+                            <Button type="button" size="sm" disabled={renaming} onClick={submitRenameFile}>
+                              Save
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setRenamingFileId(null)
+                                setRenameValue('')
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="inline-flex items-center gap-2 font-medium text-neutral-900 dark:text-white">
+                            <FileTypeIcon name={file.name} />
+                            {file.name}
+                          </span>
+                        )}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap text-neutral-600 dark:text-neutral-400">
                         {formatCreatedAt(file.createdAt)}
@@ -1155,7 +1197,7 @@ export function DrivePage() {
                         <button
                           type="button"
                           className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
-                          disabled={fileActionId === file.id}
+                          disabled={fileActionId === file.id || renamingFileId === file.id}
                           onClick={() => handleView(file)}
                         >
                           View
@@ -1163,7 +1205,7 @@ export function DrivePage() {
                         <button
                           type="button"
                           className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
-                          disabled={fileActionId === file.id}
+                          disabled={fileActionId === file.id || renamingFileId === file.id}
                           onClick={() => handleDownload(file)}
                         >
                           Download
@@ -1173,7 +1215,19 @@ export function DrivePage() {
                             <button
                               type="button"
                               className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
-                              disabled={fileActionId === file.id}
+                              disabled={fileActionId === file.id || renamingFileId === file.id}
+                              onClick={() => {
+                                setRenamingFolderId(null)
+                                setRenamingFileId(file.id)
+                                setRenameValue(file.name)
+                              }}
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
+                              disabled={fileActionId === file.id || renamingFileId === file.id}
                               onClick={() => openMoveDialog({ kind: 'file', item: file })}
                             >
                               Move
@@ -1181,19 +1235,19 @@ export function DrivePage() {
                             <button
                               type="button"
                               className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
-                              disabled={fileActionId === file.id}
+                              disabled={fileActionId === file.id || renamingFileId === file.id}
                               onClick={() => openShareDialog(file)}
                             >
                               Share
                             </button>
-                            <button
+                           {/*  <button
                               type="button"
                               className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                               disabled={fileActionId === file.id}
                               onClick={() => handleDeleteFile(file)}
                             >
                               Delete
-                            </button>
+                            </button> */}
                           </>
                         )}
                       </td>
@@ -1369,7 +1423,7 @@ export function DrivePage() {
                           for (const k of kids) {
                             if (blocked.has(k.id)) continue
                             const isCurrent = k.id === currentParent
-                            const prefix = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}└ ` : ''
+                            const prefix = depth > 0 ? `${'\u00A0\u00A0'.repeat(depth)}• ` : ''
                             ordered.push({
                               id: k.id,
                               label: `${prefix}${k.name}${isCurrent ? ' (current location)' : ''}`,

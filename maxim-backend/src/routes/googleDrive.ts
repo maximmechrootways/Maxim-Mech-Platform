@@ -287,6 +287,20 @@ router.delete('/files/:fileId', authenticate, async (req, res, next) => {
     }
 })
 
+router.patch('/files/:fileId', authenticate, async (req, res, next) => {
+    try {
+        const file = await driveService.renameFile(
+            req.user!.id,
+            req.user!.role,
+            req.params.fileId,
+            (req.body?.name as string) || '',
+        )
+        res.json(file)
+    } catch (e) {
+        next(e)
+    }
+})
+
 router.patch('/files/:fileId/share', authenticate, async (req, res, next) => {
     try {
         const file = await driveService.shareFile(req.user!.id, req.user!.role, req.params.fileId, {

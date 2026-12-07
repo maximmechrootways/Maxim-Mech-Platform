@@ -5,6 +5,8 @@ import { useUiPreferences } from '@/contexts/UiPreferencesContext'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { FrankChat } from '@/components/frank/FrankChat'
 import { Login } from '@/pages/Login'
+import { PrivacyPolicy } from '@/pages/legal/PrivacyPolicy'
+import { TermsOfService } from '@/pages/legal/TermsOfService'
 import { DashboardOwner } from '@/pages/dashboards/DashboardOwner'
 import { DashboardSupervisor } from '@/pages/dashboards/DashboardSupervisor'
 import { DashboardLabourer } from '@/pages/dashboards/DashboardLabourer'
@@ -156,6 +158,8 @@ export default function App() {
     <>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/terms" element={<TermsOfService />} />
         <Route path="/setup-profile" element={<SetupProfile />} />
         <Route path="/setup-2fa" element={<SetupTwoFactor />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />

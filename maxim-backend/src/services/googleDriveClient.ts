@@ -44,9 +44,13 @@ export async function getDriveConnector() {
 
 /** Resolve the Google account email for the current Drive token (about.user). */
 export async function fetchGoogleAccountEmail(): Promise<string | null> {
-    const drive = await getDrive()
-    const about = await drive.about.get({ fields: 'user(emailAddress,displayName)' })
-    return about.data.user?.emailAddress || null
+    try {
+        const drive = await getDrive()
+        const about = await drive.about.get({ fields: 'user(emailAddress,displayName)' })
+        return about.data.user?.emailAddress || null
+    } catch (err: any) {
+        await throwMappedGoogleDriveError(err, 'Failed to read Google Drive account')
+    }
 }
 
 async function getAuthClient() {
@@ -66,7 +70,39 @@ export async function getDrive(): Promise<drive_v3.Drive> {
 
 export type SharedDriveOption = { id: string; name: string }
 
+const RECONNECT_MESSAGE =
+    'Google Drive connection expired or was revoked. An Owner or HR must Connect Google Drive again. ' +
+    '(If the OAuth app is still in Testing mode, Google refresh tokens expire about every 7 days.)'
+
+function isInvalidGrantError(err: any): boolean {
+    const dataError = err?.response?.data?.error
+    if (dataError === 'invalid_grant') return true
+    if (typeof dataError === 'object' && dataError?.message && /invalid_grant/i.test(String(dataError.message))) {
+        return true
+    }
+    const msg = err?.message || err?.response?.data?.error_description || ''
+    return typeof msg === 'string' && /invalid_grant/i.test(msg)
+}
+
+/** Clear the platform connector token so status shows disconnected and UI prompts reconnect. */
+async function clearExpiredDriveConnection(): Promise<void> {
+    const connector = await getDriveConnector()
+    if (!connector) return
+    await prisma.user.update({
+        where: { id: connector.id },
+        data: {
+            googleDriveRefreshToken: null,
+            googleDriveConnectedAt: null,
+            googleDriveAccountEmail: null,
+            googleDriveRootFolderId: null,
+            googleDriveSharedDriveId: null,
+            googleDriveSharedDriveName: null,
+        },
+    })
+}
+
 function googleApiErrorMessage(err: any, fallback: string): string {
+    if (isInvalidGrantError(err)) return RECONNECT_MESSAGE
     const apiMsg =
         err?.response?.data?.error?.message ||
         err?.errors?.[0]?.message ||
@@ -79,6 +115,27 @@ function googleApiErrorMessage(err: any, fallback: string): string {
         )
     }
     return typeof apiMsg === 'string' && apiMsg.trim() ? apiMsg : fallback
+}
+
+function googleDriveErrorStatus(err: any): number {
+    if (isInvalidGrantError(err)) return 401
+    if (err?.code === 403 || err?.response?.status === 403) return 403
+    return 502
+}
+
+async function throwMappedGoogleDriveError(err: any, fallback: string): Promise<never> {
+    if (isInvalidGrantError(err)) {
+        console.error('[GoogleDrive] invalid_grant — clearing expired Drive connection')
+        await clearExpiredDriveConnection().catch((clearErr) => {
+            console.error('[GoogleDrive] failed to clear expired connection:', clearErr)
+        })
+    } else {
+        console.error('[GoogleDrive] API error:', err?.response?.data || err?.message)
+    }
+    throw {
+        status: googleDriveErrorStatus(err),
+        message: googleApiErrorMessage(err, fallback),
+    }
 }
 
 /** List Shared Drives visible to the connected Workspace account. */
@@ -99,11 +156,7 @@ export async function listSharedDrives(): Promise<SharedDriveOption[]> {
             pageToken = res.data.nextPageToken || undefined
         } while (pageToken)
     } catch (err: any) {
-        console.error('[GoogleDrive] drives.list failed:', err?.response?.data || err?.message)
-        throw {
-            status: err?.code === 403 ? 403 : 502,
-            message: googleApiErrorMessage(err, 'Failed to list Shared Drives'),
-        }
+        await throwMappedGoogleDriveError(err, 'Failed to list Shared Drives')
     }
     return items
 }
@@ -166,11 +219,7 @@ export async function selectDriveTarget(opts: {
             })
             rootId = created.data.id || undefined
         } catch (err: any) {
-            console.error('[GoogleDrive] create root folder failed:', err?.response?.data || err?.message)
-            throw {
-                status: err?.code === 403 ? 403 : 502,
-                message: googleApiErrorMessage(err, 'Failed to create Maxim Platform root folder in Google Drive'),
-            }
+            await throwMappedGoogleDriveError(err, 'Failed to create Maxim Platform root folder in Google Drive')
         }
     }
     if (!rootId) throw { status: 500, message: 'Failed to create Maxim Platform root folder in Google Drive' }
@@ -203,19 +252,24 @@ export async function createDriveFolder(
     parentDriveId: string,
     driveClient?: drive_v3.Drive,
 ): Promise<string> {
-    const drive = driveClient || (await getDrive())
-    const res = await drive.files.create({
-        requestBody: {
-            name,
-            mimeType: 'application/vnd.google-apps.folder',
-            parents: [parentDriveId],
-        },
-        fields: 'id',
-        supportsAllDrives: true,
-    })
-    const id = res.data.id
-    if (!id) throw { status: 500, message: 'Google Drive did not return a folder id' }
-    return id
+    try {
+        const drive = driveClient || (await getDrive())
+        const res = await drive.files.create({
+            requestBody: {
+                name,
+                mimeType: 'application/vnd.google-apps.folder',
+                parents: [parentDriveId],
+            },
+            fields: 'id',
+            supportsAllDrives: true,
+        })
+        const id = res.data.id
+        if (!id) throw { status: 500, message: 'Google Drive did not return a folder id' }
+        return id
+    } catch (err: any) {
+        if (err?.status === 500) throw err
+        await throwMappedGoogleDriveError(err, 'Failed to create folder in Google Drive')
+    }
 }
 
 export async function uploadDriveFile(opts: {
@@ -224,36 +278,45 @@ export async function uploadDriveFile(opts: {
     mimeType: string
     body: fs.ReadStream | Buffer
 }): Promise<{ id: string; size?: string }> {
-    const drive = await getDrive()
-    const res = await drive.files.create({
-        requestBody: {
-            name: opts.name,
-            parents: [opts.parentDriveId],
-        },
-        media: {
-            mimeType: opts.mimeType,
-            body: opts.body,
-        },
-        fields: 'id, size',
-        supportsAllDrives: true,
-    })
-    const id = res.data.id
-    if (!id) throw { status: 500, message: 'Google Drive did not return a file id' }
-    return { id, size: res.data.size || undefined }
+    try {
+        const drive = await getDrive()
+        const res = await drive.files.create({
+            requestBody: {
+                name: opts.name,
+                parents: [opts.parentDriveId],
+            },
+            media: {
+                mimeType: opts.mimeType,
+                body: opts.body,
+            },
+            fields: 'id, size',
+            supportsAllDrives: true,
+        })
+        const id = res.data.id
+        if (!id) throw { status: 500, message: 'Google Drive did not return a file id' }
+        return { id, size: res.data.size || undefined }
+    } catch (err: any) {
+        if (err?.status === 500) throw err
+        await throwMappedGoogleDriveError(err, 'Failed to upload file to Google Drive')
+    }
 }
 
 export async function downloadDriveFile(driveFileId: string): Promise<{ stream: NodeJS.ReadableStream; mimeType?: string }> {
-    const drive = await getDrive()
-    const meta = await drive.files.get({
-        fileId: driveFileId,
-        fields: 'mimeType',
-        supportsAllDrives: true,
-    })
-    const res = await drive.files.get(
-        { fileId: driveFileId, alt: 'media', supportsAllDrives: true },
-        { responseType: 'stream' },
-    )
-    return { stream: res.data as NodeJS.ReadableStream, mimeType: meta.data.mimeType || undefined }
+    try {
+        const drive = await getDrive()
+        const meta = await drive.files.get({
+            fileId: driveFileId,
+            fields: 'mimeType',
+            supportsAllDrives: true,
+        })
+        const res = await drive.files.get(
+            { fileId: driveFileId, alt: 'media', supportsAllDrives: true },
+            { responseType: 'stream' },
+        )
+        return { stream: res.data as NodeJS.ReadableStream, mimeType: meta.data.mimeType || undefined }
+    } catch (err: any) {
+        await throwMappedGoogleDriveError(err, 'Failed to download file from Google Drive')
+    }
 }
 
 /**
@@ -271,6 +334,9 @@ export async function deleteDriveItem(driveId: string): Promise<void> {
         })
         return
     } catch (trashErr: any) {
+        if (isInvalidGrantError(trashErr)) {
+            await throwMappedGoogleDriveError(trashErr, 'Failed to delete item in Google Drive')
+        }
         // Fall back to permanent delete if trash is blocked
         try {
             await drive.files.delete({
@@ -279,31 +345,30 @@ export async function deleteDriveItem(driveId: string): Promise<void> {
             })
             return
         } catch (deleteErr: any) {
-            console.error('[GoogleDrive] trash failed:', trashErr?.response?.data || trashErr?.message)
-            console.error('[GoogleDrive] delete failed:', deleteErr?.response?.data || deleteErr?.message)
-            throw {
-                status: deleteErr?.code === 403 || trashErr?.code === 403 ? 403 : 502,
-                message: googleApiErrorMessage(
-                    deleteErr || trashErr,
-                    'Failed to delete item in Google Drive. Check Shared Drive permissions for the connected account.',
-                ),
-            }
+            await throwMappedGoogleDriveError(
+                deleteErr || trashErr,
+                'Failed to delete item in Google Drive. Check Shared Drive permissions for the connected account.',
+            )
         }
     }
 }
 
 export async function renameDriveItem(driveId: string, name: string): Promise<void> {
-    const drive = await getDrive()
-    await drive.files.update({
-        fileId: driveId,
-        requestBody: { name },
-        supportsAllDrives: true,
-    })
+    try {
+        const drive = await getDrive()
+        await drive.files.update({
+            fileId: driveId,
+            requestBody: { name },
+            supportsAllDrives: true,
+        })
+    } catch (err: any) {
+        await throwMappedGoogleDriveError(err, 'Failed to rename item in Google Drive')
+    }
 }
 
 export async function moveDriveItem(driveId: string, newParentDriveId: string): Promise<void> {
-    const drive = await getDrive()
     try {
+        const drive = await getDrive()
         const meta = await drive.files.get({
             fileId: driveId,
             fields: 'parents',
@@ -319,11 +384,7 @@ export async function moveDriveItem(driveId: string, newParentDriveId: string): 
             supportsAllDrives: true,
         })
     } catch (err: any) {
-        console.error('[GoogleDrive] move failed:', err?.response?.data || err?.message)
-        throw {
-            status: err?.code === 403 ? 403 : 502,
-            message: googleApiErrorMessage(err, 'Failed to move item in Google Drive.'),
-        }
+        await throwMappedGoogleDriveError(err, 'Failed to move item in Google Drive.')
     }
 }
 

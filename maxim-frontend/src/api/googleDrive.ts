@@ -121,6 +121,11 @@ export async function renameDriveFolder(folderId: string, name: string): Promise
   return data
 }
 
+export async function renameDriveFile(fileId: string, name: string): Promise<DriveFile> {
+  const { data } = await api.patch(`/google-drive/files/${fileId}`, { name })
+  return data
+}
+
 export async function deleteDriveFolder(folderId: string): Promise<void> {
   await api.delete(`/google-drive/folders/${folderId}`)
 }

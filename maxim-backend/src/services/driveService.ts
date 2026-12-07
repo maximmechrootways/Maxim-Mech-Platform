@@ -20,6 +20,7 @@ import {
     renameDriveItem,
     uploadDriveFile,
 } from './googleDriveClient'
+import * as notificationService from './notificationService'
 import type { drive_v3 } from 'googleapis'
 
 function isOwnerOrHr(role: string) {
@@ -484,6 +485,79 @@ export async function deleteFile(userId: string, role: string, fileId: string) {
     return { ok: true }
 }
 
+export async function renameFile(userId: string, role: string, fileId: string, name: string) {
+    assertCanManage(role)
+    const trimmed = name.trim()
+    if (!trimmed) throw { status: 400, message: 'File name is required' }
+
+    const file = await prisma.driveFile.findUnique({ where: { id: fileId } })
+    if (!file) throw { status: 404, message: 'File not found' }
+
+    await renameDriveItem(file.driveFileId, trimmed)
+    const updated = await prisma.driveFile.update({
+        where: { id: fileId },
+        data: { name: trimmed },
+        include: {
+            uploadedBy: { select: { id: true, firstName: true, lastName: true } },
+        },
+    })
+
+    return {
+        id: updated.id,
+        name: updated.name,
+        folderId: updated.folderId,
+        mimeType: updated.mimeType,
+        sizeBytes: updated.sizeBytes,
+        visibility: updated.visibility,
+        visibleToUserIds: parseJsonArray(updated.visibleToUserIds),
+        visibleToRoles: parseJsonArray(updated.visibleToRoles),
+        uploadedBy: `${updated.uploadedBy.firstName} ${updated.uploadedBy.lastName}`.trim(),
+        uploadedById: updated.uploadedById,
+        createdAt: updated.createdAt,
+    }
+}
+
+async function resolveShareRecipientIds(opts: {
+    visibility: string
+    visibleToUserIds: string[]
+    visibleToRoles: string[]
+    excludeUserId: string
+}): Promise<string[]> {
+    const ids = new Set<string>()
+
+    if (opts.visibility === 'everyone') {
+        const users = await prisma.user.findMany({
+            where: {
+                isActive: true,
+                role: { in: ['supervisor', 'labourer', 'user'] },
+                NOT: { id: opts.excludeUserId },
+            },
+            select: { id: true },
+        })
+        for (const u of users) ids.add(u.id)
+        return [...ids]
+    }
+
+    for (const id of opts.visibleToUserIds) {
+        if (id && id !== opts.excludeUserId) ids.add(id)
+    }
+
+    const roles = opts.visibleToRoles.filter((r) => r && r !== 'owner' && r !== 'hr')
+    if (roles.length > 0) {
+        const byRole = await prisma.user.findMany({
+            where: {
+                isActive: true,
+                role: { in: roles },
+                NOT: { id: opts.excludeUserId },
+            },
+            select: { id: true },
+        })
+        for (const u of byRole) ids.add(u.id)
+    }
+
+    return [...ids]
+}
+
 export async function shareFile(
     userId: string,
     role: string,
@@ -493,6 +567,10 @@ export async function shareFile(
     assertCanManage(role)
     const file = await prisma.driveFile.findUnique({ where: { id: fileId } })
     if (!file) throw { status: 404, message: 'File not found' }
+
+    const previousVisibility = file.visibility
+    const previousUserIds = new Set(parseJsonArray(file.visibleToUserIds))
+    const previousRoles = new Set(parseJsonArray(file.visibleToRoles))
 
     const visibility = opts.visibility ?? file.visibility
     if (visibility !== 'restricted' && visibility !== 'everyone') {
@@ -519,6 +597,54 @@ export async function shareFile(
             uploadedBy: { select: { id: true, firstName: true, lastName: true } },
         },
     })
+
+    const sharer = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { firstName: true, lastName: true },
+    })
+    const sharerName = sharer ? `${sharer.firstName} ${sharer.lastName}`.trim() : 'Someone'
+
+    // Notify only newly granted recipients (avoid re-notifying on every Share save)
+    let notifyIds: string[] = []
+    if (visibility === 'everyone') {
+        if (previousVisibility !== 'everyone') {
+            notifyIds = await resolveShareRecipientIds({
+                visibility,
+                visibleToUserIds,
+                visibleToRoles,
+                excludeUserId: userId,
+            })
+        }
+    } else {
+        const newlyAddedUserIds = visibleToUserIds.filter((id) => !previousUserIds.has(id))
+        const newlyAddedRoles = visibleToRoles.filter((r) => !previousRoles.has(r))
+        const fromUsers = newlyAddedUserIds.filter((id) => id !== userId)
+        let fromRoles: string[] = []
+        if (newlyAddedRoles.length > 0) {
+            fromRoles = await resolveShareRecipientIds({
+                visibility: 'restricted',
+                visibleToUserIds: [],
+                visibleToRoles: newlyAddedRoles,
+                excludeUserId: userId,
+            })
+        }
+        notifyIds = [...new Set([...fromUsers, ...fromRoles])]
+    }
+
+    await Promise.all(
+        notifyIds.map((recipientId) =>
+            notificationService
+                .createNotification({
+                    userId: recipientId,
+                    title: 'Drive file shared with you',
+                    body: `${sharerName} shared “${updated.name}” with you in Drive.`,
+                    type: 'info',
+                    linkTo: '/drive',
+                    emailPreferenceKey: 'announcements',
+                })
+                .catch(() => {}),
+        ),
+    )
 
     return {
         id: updated.id,

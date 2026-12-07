@@ -297,9 +297,18 @@ export function Login() {
           </Card>
         </div>
 
-        <div className="text-center pb-4 relative">
+        <div className="text-center pb-4 relative space-y-2">
           <p className="text-[11px] font-mono text-neutral-400 dark:text-neutral-600 tracking-wide">
             Maxim Mechanical Group · Internal Platform
+          </p>
+          <p className="text-[11px] text-neutral-400 dark:text-neutral-500">
+            <Link to="/privacy" className="hover:underline hover:text-brand-600 dark:hover:text-brand-400">
+              Privacy Policy
+            </Link>
+            <span className="mx-2">·</span>
+            <Link to="/terms" className="hover:underline hover:text-brand-600 dark:hover:text-brand-400">
+              Terms of Service
+            </Link>
           </p>
         </div>
       </div>
