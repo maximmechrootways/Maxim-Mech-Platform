@@ -49,7 +49,7 @@ export async function fetchGoogleAccountEmail(): Promise<string | null> {
         const about = await drive.about.get({ fields: 'user(emailAddress,displayName)' })
         return about.data.user?.emailAddress || null
     } catch (err: any) {
-        await throwMappedGoogleDriveError(err, 'Failed to read Google Drive account')
+        return await throwMappedGoogleDriveError(err, 'Failed to read Google Drive account')
     }
 }
 
@@ -156,7 +156,7 @@ export async function listSharedDrives(): Promise<SharedDriveOption[]> {
             pageToken = res.data.nextPageToken || undefined
         } while (pageToken)
     } catch (err: any) {
-        await throwMappedGoogleDriveError(err, 'Failed to list Shared Drives')
+        return await throwMappedGoogleDriveError(err, 'Failed to list Shared Drives')
     }
     return items
 }
@@ -219,7 +219,7 @@ export async function selectDriveTarget(opts: {
             })
             rootId = created.data.id || undefined
         } catch (err: any) {
-            await throwMappedGoogleDriveError(err, 'Failed to create Maxim Platform root folder in Google Drive')
+            return await throwMappedGoogleDriveError(err, 'Failed to create Maxim Platform root folder in Google Drive')
         }
     }
     if (!rootId) throw { status: 500, message: 'Failed to create Maxim Platform root folder in Google Drive' }
@@ -268,7 +268,7 @@ export async function createDriveFolder(
         return id
     } catch (err: any) {
         if (err?.status === 500) throw err
-        await throwMappedGoogleDriveError(err, 'Failed to create folder in Google Drive')
+        return await throwMappedGoogleDriveError(err, 'Failed to create folder in Google Drive')
     }
 }
 
@@ -297,7 +297,7 @@ export async function uploadDriveFile(opts: {
         return { id, size: res.data.size || undefined }
     } catch (err: any) {
         if (err?.status === 500) throw err
-        await throwMappedGoogleDriveError(err, 'Failed to upload file to Google Drive')
+        return await throwMappedGoogleDriveError(err, 'Failed to upload file to Google Drive')
     }
 }
 
@@ -315,7 +315,7 @@ export async function downloadDriveFile(driveFileId: string): Promise<{ stream: 
         )
         return { stream: res.data as NodeJS.ReadableStream, mimeType: meta.data.mimeType || undefined }
     } catch (err: any) {
-        await throwMappedGoogleDriveError(err, 'Failed to download file from Google Drive')
+        return await throwMappedGoogleDriveError(err, 'Failed to download file from Google Drive')
     }
 }
 
@@ -335,7 +335,7 @@ export async function deleteDriveItem(driveId: string): Promise<void> {
         return
     } catch (trashErr: any) {
         if (isInvalidGrantError(trashErr)) {
-            await throwMappedGoogleDriveError(trashErr, 'Failed to delete item in Google Drive')
+            return await throwMappedGoogleDriveError(trashErr, 'Failed to delete item in Google Drive')
         }
         // Fall back to permanent delete if trash is blocked
         try {
@@ -345,7 +345,7 @@ export async function deleteDriveItem(driveId: string): Promise<void> {
             })
             return
         } catch (deleteErr: any) {
-            await throwMappedGoogleDriveError(
+            return await throwMappedGoogleDriveError(
                 deleteErr || trashErr,
                 'Failed to delete item in Google Drive. Check Shared Drive permissions for the connected account.',
             )
@@ -362,7 +362,7 @@ export async function renameDriveItem(driveId: string, name: string): Promise<vo
             supportsAllDrives: true,
         })
     } catch (err: any) {
-        await throwMappedGoogleDriveError(err, 'Failed to rename item in Google Drive')
+        return await throwMappedGoogleDriveError(err, 'Failed to rename item in Google Drive')
     }
 }
 
@@ -384,7 +384,7 @@ export async function moveDriveItem(driveId: string, newParentDriveId: string): 
             supportsAllDrives: true,
         })
     } catch (err: any) {
-        await throwMappedGoogleDriveError(err, 'Failed to move item in Google Drive.')
+        return await throwMappedGoogleDriveError(err, 'Failed to move item in Google Drive.')
     }
 }
 
