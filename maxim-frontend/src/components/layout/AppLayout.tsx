@@ -57,6 +57,12 @@ const NAV_GROUPS: NavGroup[] = [
     items: [{ to: "/search", label: "Search", icon: <IconSearch /> }],
   },  
   {
+    items: [
+      { to: "/", label: "Dashboard", icon: <IconDashboard /> },
+      { to: "/safety", label: "Bulletin Board", icon: <IconBell /> },      
+    ],
+  },
+  {
     label: "Health and safety",
     collapsible: true,
     items: [
