@@ -15,16 +15,34 @@ function map(r: any) {
     }
 }
 
-export async function listForUser(userId: string, query: { unreadOnly?: string; limit?: number }) {
-    const where: any = { userId }
+export async function listForUser(
+    userId: string,
+    query: {
+        unreadOnly?: string
+        limit?: number
+        offset?: number
+        createdAfter?: string
+    }
+) {
+    const where: Record<string, unknown> = { userId }
     if (query.unreadOnly === 'true') where.read = false
-    const limit = Math.min(Number(query.limit) || 50, 100)
+    if (query.createdAfter) {
+        const createdAfter = new Date(query.createdAfter)
+        if (!Number.isNaN(createdAfter.getTime())) {
+            where.createdAt = { gte: createdAfter }
+        }
+    }
+    const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100)
+    const offset = Math.max(Number(query.offset) || 0, 0)
     const list = await prisma.notification.findMany({
         where,
-        orderBy: { createdAt: 'desc' },
-        take: limit,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        take: limit + 1,
+        skip: offset,
     })
-    return list.map(map)
+    const hasMore = list.length > limit
+    const items = (hasMore ? list.slice(0, limit) : list).map(map)
+    return { items, hasMore, offset, limit }
 }
 
 export async function markRead(id: string, userId: string) {

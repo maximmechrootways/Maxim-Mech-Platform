@@ -26,6 +26,7 @@ import { SearchResultDetail } from '@/pages/search/SearchResultDetail'
 import { AdminUsers } from '@/pages/admin/AdminUsers'
 import { AdminTemplates } from '@/pages/admin/AdminTemplates'
 import { AdminNotifications } from '@/pages/admin/AdminNotifications'
+import { NotificationsViewAll } from '@/pages/notifications/NotificationsViewAll'
 import { AdminSignableForms } from '@/pages/admin/AdminSignableForms'
 import { AdminDocuments } from '@/pages/admin/AdminDocuments'
 import { AdminCertificates } from '@/pages/admin/AdminCertificates'
@@ -408,6 +409,7 @@ export default function App() {
           <Route path="admin/signable-forms" element={<ProtectedRoute roles={['owner', 'hr']}><AdminSignableForms /></ProtectedRoute>} />
           <Route path="admin/documents" element={<ProtectedRoute roles={['owner', 'hr']}><AdminDocuments /></ProtectedRoute>} />
           <Route path="admin/notifications" element={<ProtectedRoute roles={['owner', 'hr']}><AdminNotifications /></ProtectedRoute>} />
+          <Route path="notifications/view/all" element={<NotificationsViewAll />} />
           <Route path="admin/audit-log" element={<ProtectedRoute roles={['owner', 'hr']}><AuditLog /></ProtectedRoute>} />
           <Route path="hq/quality-findings" element={<ProtectedRoute roles={['owner', 'hr']}><QualityFindingsPage /></ProtectedRoute>} />
           <Route path="drive" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor', 'labourer']}><DrivePage /></ProtectedRoute>} />

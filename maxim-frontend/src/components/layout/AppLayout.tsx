@@ -293,6 +293,7 @@ export function AppLayout() {
   const navigate = useNavigate();
   const {
     notifications,
+    hasMore: hasMoreNotifications,
     unreadCount,
     markRead,
     markAllRead,
@@ -753,6 +754,17 @@ export function AppLayout() {
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {hasMoreNotifications && (
+                    <div className="px-4 py-2 border-t border-neutral-100 dark:border-neutral-700">
+                      <Link
+                        to="/notifications/view/all"
+                        onClick={() => setNotifsOpen(false)}
+                        className="block text-center text-xs font-medium text-brand-600 dark:text-brand-400 hover:underline"
+                      >
+                        View All
+                      </Link>
+                    </div>
                   )}
                 </div>
               )}

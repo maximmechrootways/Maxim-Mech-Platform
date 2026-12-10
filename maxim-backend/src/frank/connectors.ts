@@ -350,7 +350,7 @@ export async function executeTool(
                     unreadOnly: input.unreadOnly === true ? 'true' : undefined,
                     limit: typeof input.limit === 'number' ? Math.min(input.limit, 100) : 50,
                 })
-                return { notifications: list }
+                return { notifications: list.items, hasMore: list.hasMore }
             }
 
             case 'create_hr_todo': {

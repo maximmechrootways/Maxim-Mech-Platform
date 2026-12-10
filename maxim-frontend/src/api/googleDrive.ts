@@ -29,6 +29,9 @@ export type DriveFolder = {
   subfolderCount: number
   fileCount: number
   sizeBytes: number
+  visibility?: string
+  visibleToUserIds?: string[]
+  visibleToRoles?: string[]
   createdAt: string
   createdBy: string
   createdById: string
@@ -197,6 +200,14 @@ export async function shareDriveFile(
   payload: { visibility?: string; visibleToUserIds?: string[]; visibleToRoles?: string[] },
 ): Promise<DriveFile> {
   const { data } = await api.patch(`/google-drive/files/${fileId}/share`, payload)
+  return data
+}
+
+export async function shareDriveFolder(
+  folderId: string,
+  payload: { visibility?: string; visibleToUserIds?: string[]; visibleToRoles?: string[] },
+): Promise<DriveFolder> {
+  const { data } = await api.patch(`/google-drive/folders/${folderId}/share`, payload)
   return data
 }
 

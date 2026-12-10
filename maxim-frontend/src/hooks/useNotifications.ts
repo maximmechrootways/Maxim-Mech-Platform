@@ -1,18 +1,24 @@
 import { useState, useMemo, useCallback, useEffect } from 'react'
 import * as notificationsApi from '@/api/notifications'
+import type { NotificationItem } from '@/types'
+
+const HEADER_LIMIT = 20
 
 export function useNotifications() {
-  const [list, setList] = useState<{ id: string; title: string; body: string; read: boolean; linkTo?: string }[]>([])
+  const [list, setList] = useState<NotificationItem[]>([])
+  const [hasMore, setHasMore] = useState(false)
   const [open, setOpen] = useState(false)
 
   const unreadCount = useMemo(() => list.filter((n) => !n.read).length, [list])
 
   const fetchList = useCallback(async () => {
     try {
-      const data = await notificationsApi.fetchNotifications({ limit: 50 })
-      setList(Array.isArray(data) ? data : [])
+      const data = await notificationsApi.fetchNotifications({ limit: HEADER_LIMIT })
+      setList(data.items)
+      setHasMore(data.hasMore)
     } catch {
       setList([])
+      setHasMore(false)
     }
   }, [])
 
@@ -40,5 +46,14 @@ export function useNotifications() {
     }
   }, [])
 
-  return { notifications: list, unreadCount, markRead, markAllRead, open, setOpen, refetch: fetchList }
+  return {
+    notifications: list,
+    hasMore,
+    unreadCount,
+    markRead,
+    markAllRead,
+    open,
+    setOpen,
+    refetch: fetchList,
+  }
 }

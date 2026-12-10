@@ -915,12 +915,18 @@ model DriveFolder {
   isProjectRoot Boolean  @default(false)
   createdById   String
   createdBy     User     @relation("DriveFolderCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  /// restricted = Owner/HR only (+ explicit shares); everyone = all authenticated roles that can open Drive
+  /// Folder share applies to this folder and everything inside (subfolders + files, including later uploads).
+  visibility       String   @default("restricted")
+  visibleToUserIds Json     @default("[]")
+  visibleToRoles   Json     @default("[]")
   createdAt     DateTime @default(now())
 
   files DriveFile[]
 
   @@index([parentId])
   @@index([driveFolderId])
+  @@index([visibility])
 }
 
 model DriveFile {

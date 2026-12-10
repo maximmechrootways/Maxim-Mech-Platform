@@ -314,6 +314,19 @@ router.patch('/files/:fileId/share', authenticate, async (req, res, next) => {
     }
 })
 
+router.patch('/folders/:folderId/share', authenticate, async (req, res, next) => {
+    try {
+        const folder = await driveService.shareFolder(req.user!.id, req.user!.role, req.params.folderId, {
+            visibility: req.body?.visibility,
+            visibleToUserIds: req.body?.visibleToUserIds,
+            visibleToRoles: req.body?.visibleToRoles,
+        })
+        res.json(folder)
+    } catch (e) {
+        next(e)
+    }
+})
+
 router.post('/files/:fileId/move', authenticate, async (req, res, next) => {
     try {
         const raw = req.body?.folderId

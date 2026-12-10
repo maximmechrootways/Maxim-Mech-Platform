@@ -48,27 +48,96 @@ function parseJsonArray(raw: unknown): string[] {
     return []
 }
 
-function canViewFile(
-    file: { visibility: string; visibleToUserIds: unknown; visibleToRoles: unknown; uploadedById: string },
-    userId: string,
-    role: string,
-): boolean {
+type AclFields = {
+    visibility: string
+    visibleToUserIds: unknown
+    visibleToRoles: unknown
+}
+
+function canAccessAcl(subject: AclFields, userId: string, role: string): boolean {
     if (isOwnerOrHr(role)) return true
-    if (file.uploadedById === userId) return true
-    if (file.visibility === 'everyone') return true
-    const userIds = parseJsonArray(file.visibleToUserIds)
-    const roles = parseJsonArray(file.visibleToRoles)
+    if (subject.visibility === 'everyone') return true
+    const userIds = parseJsonArray(subject.visibleToUserIds)
+    const roles = parseJsonArray(subject.visibleToRoles)
     if (userIds.includes(userId)) return true
     if (roles.includes(role)) return true
     return false
 }
 
-/** Folder IDs the user may browse (ancestors of files they can view). Managers get null = all. */
-async function getBrowsableFolderIds(userId: string, role: string): Promise<Set<string> | null> {
-    if (isOwnerOrHr(role)) return null
+function canViewFileDirect(
+    file: AclFields & { uploadedById: string },
+    userId: string,
+    role: string,
+): boolean {
+    if (isOwnerOrHr(role)) return true
+    if (file.uploadedById === userId) return true
+    return canAccessAcl(file, userId, role)
+}
+
+function canViewFolderDirect(
+    folder: AclFields & { createdById: string },
+    userId: string,
+    role: string,
+): boolean {
+    if (isOwnerOrHr(role)) return true
+    if (folder.createdById === userId) return true
+    return canAccessAcl(folder, userId, role)
+}
+
+function addAncestors(folderId: string | null, parentById: Map<string, string | null>, into: Set<string>) {
+    let cursor: string | null = folderId
+    const guard = new Set<string>()
+    while (cursor && !guard.has(cursor)) {
+        guard.add(cursor)
+        into.add(cursor)
+        cursor = parentById.get(cursor) ?? null
+    }
+}
+
+function addDescendants(folderId: string, childrenByParent: Map<string, string[]>, into: Set<string>) {
+    const stack = [folderId]
+    while (stack.length) {
+        const id = stack.pop()!
+        for (const childId of childrenByParent.get(id) ?? []) {
+            if (into.has(childId)) continue
+            into.add(childId)
+            stack.push(childId)
+        }
+    }
+}
+
+/**
+ * Browse/access context for non-managers.
+ * Folder share covers that folder and everything inside (subfolders + files, including later uploads).
+ * Managers get null browsable = all folders.
+ */
+async function getDriveAccessContext(
+    userId: string,
+    role: string,
+): Promise<{
+    browsable: Set<string> | null
+    contentFolderIds: Set<string> | null
+    canViewFile: (file: AclFields & { uploadedById: string; folderId: string | null }) => boolean
+}> {
+    if (isOwnerOrHr(role)) {
+        return {
+            browsable: null,
+            contentFolderIds: null,
+            canViewFile: () => true,
+        }
+    }
 
     const [allFolders, allFiles] = await Promise.all([
-        prisma.driveFolder.findMany({ select: { id: true, parentId: true } }),
+        prisma.driveFolder.findMany({
+            select: {
+                id: true,
+                parentId: true,
+                createdById: true,
+                visibility: true,
+                visibleToUserIds: true,
+                visibleToRoles: true,
+            },
+        }),
         prisma.driveFile.findMany({
             select: {
                 folderId: true,
@@ -79,19 +148,76 @@ async function getBrowsableFolderIds(userId: string, role: string): Promise<Set<
             },
         }),
     ])
+
     const parentById = new Map(allFolders.map((f) => [f.id, f.parentId]))
-    const allowed = new Set<string>()
-    for (const file of allFiles) {
-        if (!canViewFile(file, userId, role)) continue
-        let cursor: string | null = file.folderId
-        const guard = new Set<string>()
-        while (cursor && !guard.has(cursor)) {
-            guard.add(cursor)
-            allowed.add(cursor)
-            cursor = parentById.get(cursor) ?? null
-        }
+    const childrenByParent = new Map<string, string[]>()
+    for (const f of allFolders) {
+        if (!f.parentId) continue
+        const arr = childrenByParent.get(f.parentId) ?? []
+        arr.push(f.id)
+        childrenByParent.set(f.parentId, arr)
     }
-    return allowed
+
+    // Folders granted directly (or created by user), plus all descendants → contents visible
+    const contentFolderIds = new Set<string>()
+    for (const folder of allFolders) {
+        if (!canViewFolderDirect(folder, userId, role)) continue
+        contentFolderIds.add(folder.id)
+        addDescendants(folder.id, childrenByParent, contentFolderIds)
+    }
+
+    const browsable = new Set<string>(contentFolderIds)
+    for (const id of contentFolderIds) {
+        addAncestors(parentById.get(id) ?? null, parentById, browsable)
+    }
+
+    for (const file of allFiles) {
+        if (!canViewFileDirect(file, userId, role)) continue
+        addAncestors(file.folderId, parentById, browsable)
+    }
+
+    return {
+        browsable,
+        contentFolderIds,
+        canViewFile: (file) => {
+            if (canViewFileDirect(file, userId, role)) return true
+            if (file.folderId && contentFolderIds.has(file.folderId)) return true
+            return false
+        },
+    }
+}
+
+async function userCanViewFile(
+    file: AclFields & { uploadedById: string; folderId: string | null },
+    userId: string,
+    role: string,
+): Promise<boolean> {
+    if (canViewFileDirect(file, userId, role)) return true
+    if (!file.folderId) return false
+
+    const folders = await prisma.driveFolder.findMany({
+        select: {
+            id: true,
+            parentId: true,
+            createdById: true,
+            visibility: true,
+            visibleToUserIds: true,
+            visibleToRoles: true,
+        },
+    })
+    const parentById = new Map(folders.map((f) => [f.id, f.parentId]))
+    const byId = new Map(folders.map((f) => [f.id, f]))
+
+    let cursor: string | null = file.folderId
+    const guard = new Set<string>()
+    while (cursor && !guard.has(cursor)) {
+        guard.add(cursor)
+        const folder = byId.get(cursor)
+        if (!folder) break
+        if (canViewFolderDirect(folder, userId, role)) return true
+        cursor = parentById.get(cursor) ?? null
+    }
+    return false
 }
 
 async function resolveParentGoogleId(parentId: string | null): Promise<{ dbParentId: string | null; googleParentId: string }> {
@@ -110,8 +236,8 @@ export async function listContents(userId: string, role: string, parentId: strin
         throw { status: 400, message: 'Google Drive is not set up yet. An Owner or HR must connect Drive first.' }
     }
 
-    const browsable = await getBrowsableFolderIds(userId, role)
-    if (parentId && browsable && !browsable.has(parentId)) {
+    const access = await getDriveAccessContext(userId, role)
+    if (parentId && access.browsable && !access.browsable.has(parentId)) {
         throw { status: 403, message: 'Forbidden' }
     }
 
@@ -134,8 +260,16 @@ export async function listContents(userId: string, role: string, parentId: strin
         },
     })
 
-    const visibleFolders = browsable == null ? folders : folders.filter((f) => browsable.has(f.id))
-    const visibleFiles = files.filter((f) => canViewFile(f, userId, role))
+    // Inside a shared folder tree, show all child folders; at root / path-only folders, filter by browsable.
+    const parentGrantsContents =
+        parentId != null && (access.contentFolderIds == null || access.contentFolderIds.has(parentId))
+    const visibleFolders =
+        access.browsable == null
+            ? folders
+            : parentGrantsContents
+              ? folders
+              : folders.filter((f) => access.browsable!.has(f.id))
+    const visibleFiles = files.filter((f) => access.canViewFile(f))
     const manager = isOwnerOrHr(role)
 
     return {
@@ -150,6 +284,9 @@ export async function listContents(userId: string, role: string, parentId: strin
             subfolderCount: f._count.children,
             fileCount: f._count.files,
             sizeBytes: f.files.reduce((sum, file) => sum + (file.sizeBytes || 0), 0),
+            visibility: f.visibility,
+            visibleToUserIds: parseJsonArray(f.visibleToUserIds),
+            visibleToRoles: parseJsonArray(f.visibleToRoles),
             createdAt: f.createdAt,
             createdBy: `${f.createdBy.firstName} ${f.createdBy.lastName}`.trim(),
             createdById: f.createdBy.id,
@@ -171,8 +308,8 @@ export async function listContents(userId: string, role: string, parentId: strin
 }
 
 export async function getFolderPath(userId: string, role: string, folderId: string) {
-    const browsable = await getBrowsableFolderIds(userId, role)
-    if (browsable && !browsable.has(folderId)) {
+    const access = await getDriveAccessContext(userId, role)
+    if (access.browsable && !access.browsable.has(folderId)) {
         throw { status: 403, message: 'Forbidden' }
     }
 
@@ -470,7 +607,7 @@ export async function uploadFile(
 export async function getFileForDownload(userId: string, role: string, fileId: string) {
     const file = await prisma.driveFile.findUnique({ where: { id: fileId } })
     if (!file) throw { status: 404, message: 'File not found' }
-    if (!canViewFile(file, userId, role)) throw { status: 403, message: 'Forbidden' }
+    if (!(await userCanViewFile(file, userId, role))) throw { status: 403, message: 'Forbidden' }
     const { stream, mimeType } = await downloadDriveFile(file.driveFileId)
     return { file, stream, mimeType: mimeType || file.mimeType || 'application/octet-stream' }
 }
@@ -558,6 +695,70 @@ async function resolveShareRecipientIds(opts: {
     return [...ids]
 }
 
+async function notifyShareRecipients(opts: {
+    userId: string
+    itemName: string
+    itemKind: 'file' | 'folder'
+    previousVisibility: string
+    previousUserIds: Set<string>
+    previousRoles: Set<string>
+    visibility: string
+    visibleToUserIds: string[]
+    visibleToRoles: string[]
+}) {
+    const sharer = await prisma.user.findUnique({
+        where: { id: opts.userId },
+        select: { firstName: true, lastName: true },
+    })
+    const sharerName = sharer ? `${sharer.firstName} ${sharer.lastName}`.trim() : 'Someone'
+
+    let notifyIds: string[] = []
+    if (opts.visibility === 'everyone') {
+        if (opts.previousVisibility !== 'everyone') {
+            notifyIds = await resolveShareRecipientIds({
+                visibility: opts.visibility,
+                visibleToUserIds: opts.visibleToUserIds,
+                visibleToRoles: opts.visibleToRoles,
+                excludeUserId: opts.userId,
+            })
+        }
+    } else {
+        const newlyAddedUserIds = opts.visibleToUserIds.filter((id) => !opts.previousUserIds.has(id))
+        const newlyAddedRoles = opts.visibleToRoles.filter((r) => !opts.previousRoles.has(r))
+        const fromUsers = newlyAddedUserIds.filter((id) => id !== opts.userId)
+        let fromRoles: string[] = []
+        if (newlyAddedRoles.length > 0) {
+            fromRoles = await resolveShareRecipientIds({
+                visibility: 'restricted',
+                visibleToUserIds: [],
+                visibleToRoles: newlyAddedRoles,
+                excludeUserId: opts.userId,
+            })
+        }
+        notifyIds = [...new Set([...fromUsers, ...fromRoles])]
+    }
+
+    const title =
+        opts.itemKind === 'folder' ? 'Drive folder shared with you' : 'Drive file shared with you'
+    const bodyExtra =
+        opts.itemKind === 'folder' ? ' (including files and subfolders inside)' : ''
+
+    await Promise.all(
+        notifyIds.map((recipientId) =>
+            notificationService
+                .createNotification({
+                    userId: recipientId,
+                    title,
+                    body: `${sharerName} shared “${opts.itemName}” with you in Drive${bodyExtra}.`,
+                    type: 'info',
+                    linkTo: '/drive',
+                    emailPreferenceKey: 'announcements',
+                })
+                .catch(() => {}),
+        ),
+    )
+}
+
 export async function shareFile(
     userId: string,
     role: string,
@@ -582,10 +783,6 @@ export async function shareFile(
     const visibleToRoles =
         opts.visibleToRoles !== undefined ? opts.visibleToRoles.map(String) : parseJsonArray(file.visibleToRoles)
 
-    if (visibility === 'restricted' && visibleToUserIds.length === 0 && visibleToRoles.length === 0) {
-        // Allowed: Owner/HR still see everything via role bypass; means "managers only"
-    }
-
     const updated = await prisma.driveFile.update({
         where: { id: fileId },
         data: {
@@ -598,53 +795,17 @@ export async function shareFile(
         },
     })
 
-    const sharer = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { firstName: true, lastName: true },
+    await notifyShareRecipients({
+        userId,
+        itemName: updated.name,
+        itemKind: 'file',
+        previousVisibility,
+        previousUserIds,
+        previousRoles,
+        visibility,
+        visibleToUserIds,
+        visibleToRoles,
     })
-    const sharerName = sharer ? `${sharer.firstName} ${sharer.lastName}`.trim() : 'Someone'
-
-    // Notify only newly granted recipients (avoid re-notifying on every Share save)
-    let notifyIds: string[] = []
-    if (visibility === 'everyone') {
-        if (previousVisibility !== 'everyone') {
-            notifyIds = await resolveShareRecipientIds({
-                visibility,
-                visibleToUserIds,
-                visibleToRoles,
-                excludeUserId: userId,
-            })
-        }
-    } else {
-        const newlyAddedUserIds = visibleToUserIds.filter((id) => !previousUserIds.has(id))
-        const newlyAddedRoles = visibleToRoles.filter((r) => !previousRoles.has(r))
-        const fromUsers = newlyAddedUserIds.filter((id) => id !== userId)
-        let fromRoles: string[] = []
-        if (newlyAddedRoles.length > 0) {
-            fromRoles = await resolveShareRecipientIds({
-                visibility: 'restricted',
-                visibleToUserIds: [],
-                visibleToRoles: newlyAddedRoles,
-                excludeUserId: userId,
-            })
-        }
-        notifyIds = [...new Set([...fromUsers, ...fromRoles])]
-    }
-
-    await Promise.all(
-        notifyIds.map((recipientId) =>
-            notificationService
-                .createNotification({
-                    userId: recipientId,
-                    title: 'Drive file shared with you',
-                    body: `${sharerName} shared “${updated.name}” with you in Drive.`,
-                    type: 'info',
-                    linkTo: '/drive',
-                    emailPreferenceKey: 'announcements',
-                })
-                .catch(() => {}),
-        ),
-    )
 
     return {
         id: updated.id,
@@ -658,6 +819,80 @@ export async function shareFile(
         uploadedBy: `${updated.uploadedBy.firstName} ${updated.uploadedBy.lastName}`.trim(),
         uploadedById: updated.uploadedById,
         createdAt: updated.createdAt,
+    }
+}
+
+export async function shareFolder(
+    userId: string,
+    role: string,
+    folderId: string,
+    opts: { visibility?: string; visibleToUserIds?: string[]; visibleToRoles?: string[] },
+) {
+    assertCanManage(role)
+    const folder = await prisma.driveFolder.findUnique({ where: { id: folderId } })
+    if (!folder) throw { status: 404, message: 'Folder not found' }
+
+    const previousVisibility = folder.visibility
+    const previousUserIds = new Set(parseJsonArray(folder.visibleToUserIds))
+    const previousRoles = new Set(parseJsonArray(folder.visibleToRoles))
+
+    const visibility = opts.visibility ?? folder.visibility
+    if (visibility !== 'restricted' && visibility !== 'everyone') {
+        throw { status: 400, message: 'visibility must be restricted or everyone' }
+    }
+
+    const visibleToUserIds =
+        opts.visibleToUserIds !== undefined
+            ? opts.visibleToUserIds.map(String)
+            : parseJsonArray(folder.visibleToUserIds)
+    const visibleToRoles =
+        opts.visibleToRoles !== undefined
+            ? opts.visibleToRoles.map(String)
+            : parseJsonArray(folder.visibleToRoles)
+
+    const updated = await prisma.driveFolder.update({
+        where: { id: folderId },
+        data: {
+            visibility,
+            visibleToUserIds,
+            visibleToRoles,
+        },
+        include: {
+            createdBy: { select: { id: true, firstName: true, lastName: true } },
+            _count: { select: { children: true, files: true } },
+            job: { select: { id: true, title: true } },
+            files: { select: { sizeBytes: true } },
+        },
+    })
+
+    await notifyShareRecipients({
+        userId,
+        itemName: updated.name,
+        itemKind: 'folder',
+        previousVisibility,
+        previousUserIds,
+        previousRoles,
+        visibility,
+        visibleToUserIds,
+        visibleToRoles,
+    })
+
+    return {
+        id: updated.id,
+        name: updated.name,
+        parentId: updated.parentId,
+        jobId: updated.jobId,
+        isProjectRoot: updated.isProjectRoot,
+        jobTitle: updated.job?.title ?? null,
+        subfolderCount: updated._count.children,
+        fileCount: updated._count.files,
+        sizeBytes: updated.files.reduce((sum, file) => sum + (file.sizeBytes || 0), 0),
+        visibility: updated.visibility,
+        visibleToUserIds: parseJsonArray(updated.visibleToUserIds),
+        visibleToRoles: parseJsonArray(updated.visibleToRoles),
+        createdAt: updated.createdAt,
+        createdBy: `${updated.createdBy.firstName} ${updated.createdBy.lastName}`.trim(),
+        createdById: updated.createdBy.id,
     }
 }
 

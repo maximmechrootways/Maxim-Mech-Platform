@@ -22,6 +22,7 @@ import {
   renameDriveFolder,
   selectDriveTarget,
   shareDriveFile,
+  shareDriveFolder,
   uploadDriveFile,
   type DriveFile,
   type DriveFolder,
@@ -120,12 +121,16 @@ function FileTypeIcon({ name }: { name: string }) {
 }
 
 /** Listing label: restricted + shares = Shared, not a scary "restricted". */
-function fileSharingLabel(file: DriveFile): { text: string; title: string } | null {
-  if (file.visibility === 'everyone') {
+function sharingLabel(item: {
+  visibility?: string
+  visibleToRoles?: string[]
+  visibleToUserIds?: string[]
+}): { text: string; title: string } | null {
+  if (item.visibility === 'everyone') {
     return { text: 'Everyone', title: 'Visible to everyone with Drive access' }
   }
-  const roles = file.visibleToRoles ?? []
-  const users = file.visibleToUserIds ?? []
+  const roles = item.visibleToRoles ?? []
+  const users = item.visibleToUserIds ?? []
   if (roles.length > 0 || users.length > 0) {
     const parts: string[] = []
     if (roles.length) parts.push(`${roles.length} role${roles.length === 1 ? '' : 's'}`)
@@ -135,6 +140,7 @@ function fileSharingLabel(file: DriveFile): { text: string; title: string } | nu
       title: `Shared with ${parts.join(' and ')} (plus Owner/HR)`,
     }
   }
+  if (item.visibility === undefined) return null
   return { text: 'Private', title: 'Owner/HR only — not shared yet' }
 }
 
@@ -191,7 +197,9 @@ export function DrivePage() {
   const [selectedTargetId, setSelectedTargetId] = useState<string>('my-drive')
   const [savingTarget, setSavingTarget] = useState(false)
 
-  const [shareFileTarget, setShareFileTarget] = useState<DriveFile | null>(null)
+  const [shareTarget, setShareTarget] = useState<
+    { kind: 'file'; item: DriveFile } | { kind: 'folder'; item: DriveFolder } | null
+  >(null)
   const [shareVisibility, setShareVisibility] = useState<DocumentVisibility>('restricted')
   const [shareRoles, setShareRoles] = useState<UserRole[]>(['owner', 'hr'])
   const [shareUserIds, setShareUserIds] = useState<string[]>([])
@@ -532,6 +540,19 @@ export function DrivePage() {
     setUploads((prev) => prev.filter((u) => u.status === 'queued' || u.status === 'uploading'))
   }
 
+  // Auto-dismiss the uploads panel once everything has finished (done/error).
+  useEffect(() => {
+    if (uploads.length === 0) return
+    const busy = uploads.some((u) => u.status === 'queued' || u.status === 'uploading')
+    if (busy) return
+
+    const timer = window.setTimeout(() => {
+      setUploads((prev) => prev.filter((u) => u.status === 'queued' || u.status === 'uploading'))
+    }, 30_000)
+
+    return () => window.clearTimeout(timer)
+  }, [uploads])
+
   const handleView = async (file: DriveFile) => {
     setFileActionId(file.id)
     try {
@@ -569,11 +590,17 @@ export function DrivePage() {
     }
   }
 
-  const openShareDialog = async (file: DriveFile) => {
-    setShareFileTarget(file)
-    setShareVisibility((file.visibility as DocumentVisibility) || 'restricted')
-    setShareRoles((file.visibleToRoles as UserRole[])?.length ? (file.visibleToRoles as UserRole[]) : ['owner', 'hr'])
-    setShareUserIds(file.visibleToUserIds || [])
+  const openShareDialog = async (
+    target: { kind: 'file'; item: DriveFile } | { kind: 'folder'; item: DriveFolder },
+  ) => {
+    setShareTarget(target)
+    setShareVisibility((target.item.visibility as DocumentVisibility) || 'restricted')
+    setShareRoles(
+      (target.item.visibleToRoles as UserRole[])?.length
+        ? (target.item.visibleToRoles as UserRole[])
+        : ['owner', 'hr'],
+    )
+    setShareUserIds(target.item.visibleToUserIds || [])
     try {
       const list = await fetchUsersAdmin()
       setShareUsers(
@@ -599,19 +626,28 @@ export function DrivePage() {
 
   const submitShare = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!shareFileTarget) return
+    if (!shareTarget) return
     if (shareVisibility === 'restricted' && shareRoles.length === 0 && shareUserIds.length === 0) {
-      // Managers-only is valid (Owner/HR always see files)
+      // Managers-only is valid (Owner/HR always see items)
     }
     setShareSaving(true)
+    const payload = {
+      visibility: shareVisibility,
+      visibleToRoles: shareVisibility === 'restricted' ? shareRoles : [],
+      visibleToUserIds: shareVisibility === 'restricted' ? shareUserIds : [],
+    }
     try {
-      await shareDriveFile(shareFileTarget.id, {
-        visibility: shareVisibility,
-        visibleToRoles: shareVisibility === 'restricted' ? shareRoles : [],
-        visibleToUserIds: shareVisibility === 'restricted' ? shareUserIds : [],
-      })
-      setShareFileTarget(null)
-      setBanner(`Sharing updated for “${shareFileTarget.name}”.`)
+      if (shareTarget.kind === 'folder') {
+        await shareDriveFolder(shareTarget.item.id, payload)
+      } else {
+        await shareDriveFile(shareTarget.item.id, payload)
+      }
+      setShareTarget(null)
+      setBanner(
+        shareTarget.kind === 'folder'
+          ? `Sharing updated for folder “${shareTarget.item.name}” (includes contents inside).`
+          : `Sharing updated for “${shareTarget.item.name}”.`,
+      )
       await loadContents()
     } catch (err) {
       alert(errMessage(err, 'Failed to update sharing'))
@@ -669,7 +705,7 @@ export function DrivePage() {
           <h1 className="text-2xl font-semibold tracking-tight text-neutral-900 dark:text-white">Drive</h1>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
             {manage
-              ? 'Company documents stored in Google Drive, shared and opened through Maxim. Upload here; use Share to grant Maxim users or roles access.'
+              ? 'Company documents stored in Google Drive, shared and opened through Maxim. Upload here; use Share on files or folders to grant Maxim users or roles access. Folder share includes everything inside.'
               : 'Files shared with you through Maxim. Open and download here — Google Drive stays behind the scenes.'}
           </p>
         </div>
@@ -1094,6 +1130,16 @@ export function DrivePage() {
                               · {itemCount} item{itemCount === 1 ? '' : 's'}
                             </span>
                           ) : null}
+                          {(() => {
+                            const share = sharingLabel(folder)
+                            if (!share) return null
+                            return (
+                              <span className="text-neutral-400" title={share.title}>
+                                {' '}
+                                · {share.text}
+                              </span>
+                            )
+                          })()}
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums whitespace-nowrap text-neutral-600 dark:text-neutral-400">
                           {folder.sizeBytes > 0 ? formatBytes(folder.sizeBytes) : '—'}
@@ -1119,13 +1165,20 @@ export function DrivePage() {
                               >
                                 Rename
                               </button>
-                              {/* <button
+                              <button
+                                type="button"
+                                className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
+                                onClick={() => openShareDialog({ kind: 'folder', item: folder })}
+                              >
+                                Share
+                              </button>
+                              <button
                                 type="button"
                                 className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                                 onClick={() => handleDeleteFolder(folder)}
                               >
                                 Delete
-                              </button> */}
+                              </button>
                             </>
                           ) : (
                             <span className="text-xs text-neutral-400">—</span>
@@ -1180,7 +1233,7 @@ export function DrivePage() {
                       <td className="px-3 py-3 whitespace-nowrap text-neutral-600 dark:text-neutral-400">
                         {fileTypeLabel(file.mimeType, file.name)}
                         {(() => {
-                          const share = fileSharingLabel(file)
+                          const share = sharingLabel(file)
                           if (!share) return null
                           return (
                             <span className="text-neutral-400" title={share.title}>
@@ -1236,18 +1289,18 @@ export function DrivePage() {
                               type="button"
                               className="mr-3 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-400"
                               disabled={fileActionId === file.id || renamingFileId === file.id}
-                              onClick={() => openShareDialog(file)}
+                              onClick={() => openShareDialog({ kind: 'file', item: file })}
                             >
                               Share
                             </button>
-                           {/*  <button
+                            <button
                               type="button"
                               className="text-xs font-medium text-red-600 hover:underline dark:text-red-400"
                               disabled={fileActionId === file.id}
                               onClick={() => handleDeleteFile(file)}
                             >
                               Delete
-                            </button> */}
+                            </button>
                           </>
                         )}
                       </td>
@@ -1259,10 +1312,10 @@ export function DrivePage() {
           )}
           </div>
 
-          {shareFileTarget && (
+          {shareTarget && (
             <div
               className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-              onClick={() => !shareSaving && setShareFileTarget(null)}
+              onClick={() => !shareSaving && setShareTarget(null)}
               role="presentation"
             >
               <form
@@ -1270,13 +1323,18 @@ export function DrivePage() {
                 onClick={(e) => e.stopPropagation()}
                 className="w-full max-w-lg rounded-2xl border border-neutral-200 bg-white p-5 shadow-xl dark:border-neutral-700 dark:bg-neutral-950"
               >
-                <h2 className="text-base font-semibold text-neutral-900 dark:text-white">Share file</h2>
+                <h2 className="text-base font-semibold text-neutral-900 dark:text-white">
+                  Share {shareTarget.kind === 'folder' ? 'folder' : 'file'}
+                </h2>
                 <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400 truncate">
-                  {shareFileTarget.name}
+                  {shareTarget.item.name}
                 </p>
                 <p className="mt-2 text-xs text-neutral-500">
                   Sharing is controlled in Maxim (same pattern as Library). Google Drive stays private storage —
                   people open files through this app after ACL checks.
+                  {shareTarget.kind === 'folder'
+                    ? ' Folder access includes all files and subfolders inside, including items added later.'
+                    : ''}
                 </p>
                 <div className="mt-4">
                   <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">
@@ -1344,7 +1402,7 @@ export function DrivePage() {
                     size="sm"
                     variant="outline"
                     disabled={shareSaving}
-                    onClick={() => setShareFileTarget(null)}
+                    onClick={() => setShareTarget(null)}
                   >
                     Cancel
                   </Button>

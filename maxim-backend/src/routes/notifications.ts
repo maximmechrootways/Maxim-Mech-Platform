@@ -12,6 +12,8 @@ router.get('/', async (req, res, next) => {
         const list = await notificationService.listForUser(req.user!.id, {
             unreadOnly: req.query.unreadOnly as string,
             limit: req.query.limit ? Number(req.query.limit) : undefined,
+            offset: req.query.offset ? Number(req.query.offset) : undefined,
+            createdAfter: typeof req.query.createdAfter === 'string' ? req.query.createdAfter : undefined,
         })
         res.json(list)
     } catch (e) { next(e) }
