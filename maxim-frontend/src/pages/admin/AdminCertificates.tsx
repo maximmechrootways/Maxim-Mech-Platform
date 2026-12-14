@@ -2359,133 +2359,144 @@ export function AdminCertificates() {
         )}
       </Card>
 
-      {/* Quick view modal */}
+      {/* Quick view modal — split: metadata left, PDF right */}
       {viewCert && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 dark:bg-black/60 animate-fade-in no-print"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/50 dark:bg-black/60 animate-fade-in no-print"
           onClick={() => setViewCertId(null)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="view-cert-title"
         >
           <Card
-            padding="lg"
-            className="max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-xl animate-fade-in"
+            padding="none"
+            className="max-w-6xl w-full h-[90vh] max-h-[90vh] overflow-hidden flex flex-col shadow-xl animate-fade-in"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-4 sm:pt-5 pb-3 border-b border-neutral-200 dark:border-neutral-700 shrink-0">
               <h2
                 id="view-cert-title"
                 className="font-display font-bold text-xl text-neutral-900 dark:text-white"
               >
                 {viewCert.name}
               </h2>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setViewCertId(null)}
-                  className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400"
-                  aria-label="Close"
+              <button
+                type="button"
+                onClick={() => setViewCertId(null)}
+                className="p-2 rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400 shrink-0"
+                aria-label="Close"
+              >
+                <svg
+                  className="w-5 h-5"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
                 >
-                  <svg
-                    className="w-5 h-5"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M6 18L18 6M6 6l12 12"
-                    />
-                  </svg>
-                </button>
-              </div>
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M6 18L18 6M6 6l12 12"
+                  />
+                </svg>
+              </button>
             </div>
-            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-              {getExpirationStatus(viewCert.expirationDate) === "expired" && (
-                <Badge variant="danger" className="mr-2">
-                  Expired
-                </Badge>
-              )}
-              {getExpirationStatus(viewCert.expirationDate) ===
-                "expiring-soon" && (
-                <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 mr-2">
-                  Expiring soon
-                </Badge>
-              )}
-              {getExpirationStatus(viewCert.expirationDate) === "current" && (
-                <Badge variant="success" className="mr-2">
-                  Current
-                </Badge>
-              )}
-              {new Date(viewCert.uploadedAt).toLocaleDateString()}
-              {viewCert.expirationReminderSentAt && (
-                <span className="block mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                  HR expiration reminder sent (simulated)
-                </span>
-              )}
-            </p>
-            <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-              <div>
-                <dt className="font-medium text-neutral-500 dark:text-neutral-400">
-                  Holder
-                </dt>
-                <dd className="text-neutral-900 dark:text-white">
-                  {viewCert.holderName}
-                </dd>
-              </div>
-              <div>
-                <dt className="font-medium text-neutral-500 dark:text-neutral-400">
-                  Expiration date
-                </dt>
-                <dd className="text-neutral-900 dark:text-white">
-                  {viewCert.expirationDate}
-                </dd>
-              </div>
-            </dl>
-            <div className="mt-4 flex-1 min-h-0 border border-neutral-200 dark:border-neutral-600 rounded-lg bg-neutral-50 dark:bg-neutral-800/50 overflow-hidden flex flex-col">
-              <div className="p-3 border-b border-neutral-200 dark:border-neutral-600 bg-neutral-100/80 dark:bg-neutral-800 font-medium text-sm text-neutral-700 dark:text-neutral-300">
-                Attached PDF{" "}
-                {viewCert.fileName && (
-                  <span className="font-normal text-neutral-500 dark:text-neutral-400">
-                    · {viewCert.fileName}
-                  </span>
-                )}
-              </div>
-              <div className="flex-1 min-h-[200px] flex flex-col">
+            <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
+              {/* Metadata column */}
+              <aside className="lg:w-72 xl:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-neutral-200 dark:border-neutral-700 px-4 sm:px-6 py-4 overflow-y-auto">
+                <p className="text-sm text-neutral-500 dark:text-neutral-400">
+                  {getExpirationStatus(viewCert.expirationDate) ===
+                    "expired" && (
+                    <Badge variant="danger" className="mr-2">
+                      Expired
+                    </Badge>
+                  )}
+                  {getExpirationStatus(viewCert.expirationDate) ===
+                    "expiring-soon" && (
+                    <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200 mr-2">
+                      Expiring soon
+                    </Badge>
+                  )}
+                  {getExpirationStatus(viewCert.expirationDate) ===
+                    "current" && (
+                    <Badge variant="success" className="mr-2">
+                      Current
+                    </Badge>
+                  )}
+                  {viewCert.expirationReminderSentAt && (
+                    <span className="block mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                      HR expiration reminder sent (simulated)
+                    </span>
+                  )}
+                </p>
+                <dl className="mt-4 space-y-4 text-sm">
+                  <div>
+                    <dt className="font-medium text-neutral-500 dark:text-neutral-400">
+                        Uploaded at
+                    </dt>
+                    <dd className="mt-0.5 text-neutral-900 dark:text-white">                      
+                      {new Date(viewCert.uploadedAt).toLocaleDateString()}
+                    </dd>
+                    <dt className="font-medium text-neutral-500 dark:text-neutral-400">
+                      Holder
+                    </dt>
+                    <dd className="mt-0.5 text-neutral-900 dark:text-white">
+                      {viewCert.holderName}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium text-neutral-500 dark:text-neutral-400">
+                      Expiration date
+                    </dt>
+                    <dd className="mt-0.5 text-neutral-900 dark:text-white">
+                      {viewCert.expirationDate}
+                    </dd>
+                  </div>
+                  {viewCert.fileName && (
+                    <div>
+                      <dt className="font-medium text-neutral-500 dark:text-neutral-400">
+                        Attached PDF
+                      </dt>
+                      <dd className="mt-0.5 text-neutral-900 dark:text-white break-words">
+                        {viewCert.fileName}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              </aside>
+              {/* PDF preview column */}
+              <div className="flex-1 min-w-0 min-h-[50vh] lg:min-h-0 flex flex-col bg-neutral-50 dark:bg-neutral-900/40">
                 {viewFileLoading ? (
-                  <div className="p-4 flex items-center justify-center min-h-[200px]">
+                  <div className="flex-1 flex items-center justify-center p-4">
                     <p className="text-neutral-500 dark:text-neutral-400">
                       Loading file…
                     </p>
                   </div>
                 ) : viewFileObjectUrl ? (
                   <iframe
-                    src={viewFileObjectUrl}
+                    src={`${viewFileObjectUrl}#zoom=page-width`}
                     title="Attached document"
-                    className="w-full flex-1 min-h-[300px] border-0"
+                    className="w-full flex-1 border-0 bg-white"
                   />
                 ) : viewCert.fileDataUrl ? (
                   <iframe
-                    src={viewCert.fileDataUrl}
+                    src={`${viewCert.fileDataUrl}#zoom=page-width`}
                     title="Attached PDF"
-                    className="w-full flex-1 min-h-[300px] border-0"
+                    className="w-full flex-1 border-0 bg-white"
                   />
                 ) : viewCert.fileName ? (
-                  <div className="p-4 flex flex-col items-center justify-center min-h-[200px] text-center">
+                  <div className="flex-1 flex flex-col items-center justify-center p-6 text-center">
                     <p className="text-neutral-700 dark:text-neutral-300 font-medium">
                       {viewCert.fileName}
                     </p>
-                    <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
+                    <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400 max-w-sm">
                       This certificate record has no stored file path in the
                       database. Re-upload the file to enable quick
                       view/download.
                     </p>
                   </div>
                 ) : (
-                  <div className="p-4 flex items-center justify-center min-h-[200px]">
+                  <div className="flex-1 flex items-center justify-center p-4">
                     <p className="text-neutral-500 dark:text-neutral-400">
                       No PDF attached
                     </p>
