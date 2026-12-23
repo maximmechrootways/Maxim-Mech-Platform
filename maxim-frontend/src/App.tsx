@@ -93,6 +93,7 @@ import { SessionManagement } from '@/pages/admin/SessionManagement'
 import { SitesList } from '@/pages/safety/SitesList'
 import { SiteDetail } from '@/pages/safety/SiteDetail'
 import { ProjectDashboard } from '@/pages/safety/ProjectDashboard'
+import { ProjectEdit } from '@/pages/safety/ProjectEdit'
 import { InviteCodes } from '@/pages/hr/InviteCodes'
 import { SetupProfile } from '@/pages/SetupProfile'
 import { SetupTwoFactor } from '@/pages/SetupTwoFactor'
@@ -213,6 +214,7 @@ export default function App() {
           <Route path="jobs/:id" element={<Navigate to="/sites" replace />} />
           <Route path="sites" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor', 'labourer']}><SitesList /></ProtectedRoute>} />
           <Route path="sites/:siteId/projects/:jobId" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor', 'labourer']}><ProjectDashboard /></ProtectedRoute>} />
+          <Route path="sites/:siteId/projects/:jobId/edit" element={<ProtectedRoute roles={['owner', 'hr']}><ProjectEdit /></ProtectedRoute>} />
           <Route path="sites/:id" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor', 'labourer']}><SiteDetail /></ProtectedRoute>} />
           <Route path="my-jobs" element={<ProtectedRoute roles={['supervisor']}><MyJobs /></ProtectedRoute>} />
           <Route path="equipment" element={<ProtectedRoute roles={['owner', 'hr', 'supervisor']}><EquipmentList /></ProtectedRoute>} />

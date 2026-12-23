@@ -326,6 +326,9 @@ export function SitesList() {
                               <span className="text-sm font-medium text-neutral-900 dark:text-white truncate">{job.title}</span>
                               <span className="text-xs text-neutral-500 dark:text-neutral-400 shrink-0">{job.status}</span>
                             </div>
+                            {job.address && (
+                              <div className="mt-0.5 text-xs text-neutral-600 dark:text-neutral-300 truncate">{job.address}</div>
+                            )}
                             <div className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
                               {job.labourerCount} labourer(s)
                               <span className="text-neutral-400 dark:text-neutral-500"> · </span>

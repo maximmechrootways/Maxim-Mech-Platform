@@ -11,6 +11,16 @@ function isSupervisor(role: string) {
     return ROLES_SUPERVISOR.includes(role)
 }
 
+const JOB_LOCATION_KEYS = ['address', 'meetingPoint', 'nearestHospital', 'firstAiderName', 'firstAiderPhone', 'emergencyContact'] as const
+type JobLocationKey = (typeof JOB_LOCATION_KEYS)[number]
+type JobLocationInput = Partial<Record<JobLocationKey, string>>
+
+function jobLocationOutput(j: Partial<Record<JobLocationKey, string | null>>) {
+    const out = {} as Record<JobLocationKey, string | null>
+    for (const key of JOB_LOCATION_KEYS) out[key] = j[key] ?? null
+    return out
+}
+
 export async function listJobs(userId: string, userRole: string, query: { status?: string; siteId?: string }) {
     const where: any = {}
     if (query.status) where.status = query.status
@@ -53,6 +63,7 @@ export async function listJobs(userId: string, userRole: string, query: { status
         siteId: j.site.id,
         siteName: j.site.name,
         status: j.status,
+        address: j.address ?? null,
         createdBy: j.createdBy ? `${j.createdBy.firstName} ${j.createdBy.lastName}` : '',
         createdAt: j.createdAt.toISOString(),
         assignedSupervisorIds: j.supervisors.map((s) => s.userId),
@@ -125,17 +136,25 @@ export async function getMyTeamMembers(_userId: string, userRole: string) {
     return []
 }
 
-export async function createJob(userId: string, userRole: string, data: { title: string; siteId: string }) {
+export async function createJob(userId: string, userRole: string, data: { title: string; siteId: string } & JobLocationInput) {
     if (!isOwnerOrHr(userRole)) throw { status: 403, message: 'Only Owner or HR can create jobs' }
 
     const site = await prisma.site.findUnique({ where: { id: data.siteId } })
     if (!site) throw { status: 404, message: 'Site not found' }
+
+    // Each field defaults to the site's value; the job keeps its own copy from then on.
+    const location: Record<string, string | null> = {}
+    for (const key of JOB_LOCATION_KEYS) {
+        const provided = data[key]?.trim()
+        location[key] = provided ? provided : site[key] ?? null
+    }
 
     const job = await prisma.job.create({
         data: {
             title: data.title.trim(),
             siteId: data.siteId,
             createdById: userId,
+            ...location,
         },
         include: {
             site: { select: { id: true, name: true } },
@@ -148,6 +167,7 @@ export async function createJob(userId: string, userRole: string, data: { title:
         siteId: job.site.id,
         siteName: job.site.name,
         status: job.status,
+        ...jobLocationOutput(job),
         createdBy: `${job.createdBy.firstName} ${job.createdBy.lastName}`,
         createdAt: job.createdAt.toISOString(),
         assignedSupervisorIds: [],
@@ -188,6 +208,7 @@ export async function getJobById(id: string, userId: string, userRole: string) {
         siteName: job.site.name,
         status: job.status,
         gate: (job as any).gate ?? null,
+        ...jobLocationOutput(job),
         createdBy: `${job.createdBy.firstName} ${job.createdBy.lastName}`,
         createdAt: job.createdAt.toISOString(),
         assignedSupervisorIds: job.supervisors.map((s) => s.userId),
@@ -217,7 +238,7 @@ export async function updateJob(
     id: string,
     userId: string,
     userRole: string,
-    data: { title?: string; status?: string; siteId?: string; gate?: string }
+    data: { title?: string; status?: string; siteId?: string; gate?: string } & JobLocationInput
 ) {
     if (!isOwnerOrHr(userRole)) throw { status: 403, message: 'Only Owner or HR can update jobs' }
 
@@ -228,6 +249,9 @@ export async function updateJob(
     if (data.title !== undefined) updateData.title = data.title.trim()
     if (data.status !== undefined) updateData.status = data.status
     if (data.gate !== undefined) updateData.gate = data.gate.trim() || null
+    for (const key of JOB_LOCATION_KEYS) {
+        if (data[key] !== undefined) updateData[key] = data[key]!.trim() || null
+    }
     if (data.siteId !== undefined) {
         const site = await prisma.site.findUnique({ where: { id: data.siteId } })
         if (!site) throw { status: 404, message: 'Site not found' }
@@ -246,6 +270,7 @@ export async function updateJob(
         siteName: updated.site.name,
         status: updated.status,
         gate: (updated as any).gate ?? null,
+        ...jobLocationOutput(updated),
     }
 }
 

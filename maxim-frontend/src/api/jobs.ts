@@ -7,6 +7,7 @@ export interface JobListItem {
   siteName: string
   status: string
   progressStage?: string
+  address?: string | null
   createdBy: string
   createdAt: string
   assignedSupervisorIds: string[]
@@ -46,12 +47,21 @@ export async function fetchJobDetail(id: string) {
   return data
 }
 
-export async function createJob(payload: { title: string; siteId: string }) {
+export interface JobLocationFields {
+  address?: string
+  meetingPoint?: string
+  nearestHospital?: string
+  firstAiderName?: string
+  firstAiderPhone?: string
+  emergencyContact?: string
+}
+
+export async function createJob(payload: { title: string; siteId: string } & JobLocationFields) {
   const { data } = await api.post('/jobs', payload)
   return data
 }
 
-export async function updateJob(id: string, payload: { title?: string; status?: string; progressStage?: string; siteId?: string; gate?: string }) {
+export async function updateJob(id: string, payload: { title?: string; status?: string; progressStage?: string; siteId?: string; gate?: string } & JobLocationFields) {
   const { data } = await api.patch(`/jobs/${id}`, payload)
   return data
 }

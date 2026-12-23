@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Card, CardDescription, CardHeader } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { addSupervisor, deleteJob, fetchJobDetail, fetchSiteDetail, fetchSupervisors, removeSupervisor, updateJob, updateSite } from '@/api/jobs'
+import { deleteJob, fetchJobDetail, fetchSiteDetail, fetchSupervisors } from '@/api/jobs'
 import * as hazardsApi from '@/api/hazards'
 import * as injuryReportsApi from '@/api/injuryReports'
 import { fetchToolboxTalkSummary, fetchAssignedPersonnelSubmissionsByJob, type AssignedPersonnelSubmission } from '@/api/library'
@@ -40,10 +40,7 @@ export function ProjectDashboard() {
   const isOwnerOrHr = user?.role === 'owner' || user?.role === 'hr'
   type ProgressStatus = 'on-hold' | 'active' | 'completed' | 'inactive'
   const [progressStatus, setProgressStatus] = useState<ProgressStatus>('on-hold')
-  const [editingInfo, setEditingInfo] = useState(false)
-  const [savingInfo, setSavingInfo] = useState(false)
   const [deletingProject, setDeletingProject] = useState(false)
-  const [editForm, setEditForm] = useState({ projectTitle: '', siteAddress: '', gate: '', supervisorIds: [] as string[] })
   const [supervisors, setSupervisors] = useState<Array<{ id: string; name: string }>>([])
 
   useEffect(() => {
@@ -68,17 +65,6 @@ export function ProjectDashboard() {
         setJob(jobRes)
         const nextStatus = (jobRes?.status as ProgressStatus | undefined) ?? 'on-hold'
         setProgressStatus(nextStatus)
-        setEditForm({
-          projectTitle: (jobRes?.title ?? '') as string,
-          siteAddress: (siteRes?.address ?? '') as string,
-          gate: (jobRes?.gate ?? '') as string,
-          supervisorIds: [
-            ...new Set([
-              ...((jobRes?.assignedSupervisorIds ?? []) as string[]),
-              ...((siteRes?.siteSupervisors ?? []) as Array<{ userId: string }>).map((s) => s.userId),
-            ]),
-          ],
-        })
       })
       .catch((err: any) => {
         if (cancelled) return
@@ -252,23 +238,12 @@ export function ProjectDashboard() {
           </div>
           <div className="flex items-center gap-3">
             {isOwnerOrHr && (
-              <button
-                type="button"
+              <Link
+                to={`/sites/${siteId}/projects/${jobId}/edit`}
                 className="text-sm text-brand-600 dark:text-brand-400 hover:underline"
-                onClick={() => {
-                  if (!editingInfo) {
-                    setEditForm({
-                      projectTitle: job?.title ?? '',
-                      siteAddress: site?.address ?? '',
-                      gate: job?.gate ?? '',
-                      supervisorIds: [...supervisorIdsMerged],
-                    })
-                  }
-                  setEditingInfo((e) => !e)
-                }}
               >
-                {editingInfo ? 'Cancel edit' : 'Edit info'}
-              </button>
+                Edit info
+              </Link>
             )}
             <button
               type="button"
@@ -281,151 +256,6 @@ export function ProjectDashboard() {
         </div>
         {openProjectDetails && (
           <div className="mt-4">
-            {editingInfo && isOwnerOrHr ? (
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Client</label>
-                  <div className="min-h-[44px] flex items-center px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-700 dark:text-neutral-200">
-                    {site?.name ?? '—'}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Site address</label>
-                  <input
-                    value={editForm.siteAddress}
-                    onChange={(e) => setEditForm((f) => ({ ...f, siteAddress: e.target.value }))}
-                    placeholder="Address"
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
-                    aria-label="Site address"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Project</label>
-                  <input
-                    value={editForm.projectTitle}
-                    onChange={(e) => setEditForm((f) => ({ ...f, projectTitle: e.target.value }))}
-                    placeholder="Project title"
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
-                    aria-label="Project title"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Progress</label>
-                  <select
-                    value={progressStatus}
-                    onChange={(e) => setProgressStatus(e.target.value as ProgressStatus)}
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
-                    aria-label="Project progress"
-                  >
-                    <option value="on-hold">Not started</option>
-                    <option value="active">In progress</option>
-                    <option value="completed">Complete</option>
-                    <option value="inactive">Inactive (archive)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Gate</label>
-                  <input
-                    value={editForm.gate}
-                    onChange={(e) => setEditForm((f) => ({ ...f, gate: e.target.value }))}
-                    placeholder="e.g. Gate A, East Gate"
-                    className="w-full min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white"
-                    aria-label="Gate"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Supervisors</label>
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-2">Select one or more supervisors for this site/project.</p>
-                  <ul className="max-h-48 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-neutral-800/50 p-2 space-y-1">
-                    {supervisors.map((s) => (
-                      <li key={s.id} className="flex items-center gap-2 py-1.5 px-2 rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-700/50">
-                        <input
-                          type="checkbox"
-                          id={`project-sup-${s.id}`}
-                          checked={editForm.supervisorIds.includes(s.id)}
-                          onChange={(e) => {
-                            setEditForm((f) => ({
-                              ...f,
-                              supervisorIds: e.target.checked
-                                ? [...f.supervisorIds, s.id]
-                                : f.supervisorIds.filter((id) => id !== s.id),
-                            }))
-                          }}
-                          className="rounded border-neutral-300 dark:border-neutral-600 text-brand-600"
-                        />
-                        <label htmlFor={`project-sup-${s.id}`} className="text-sm cursor-pointer flex-1">{s.name}</label>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <div className="flex items-end">
-                  <div className="w-full">
-                    <label className="block text-sm font-medium text-neutral-700 dark:text-neutral-300 mb-1.5">Personnel</label>
-                    <div className="min-h-[44px] flex items-center px-4 rounded-xl border border-slate-200 dark:border-slate-600 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-700 dark:text-neutral-200">
-                      {labourersCount} employees · {subcontractorsCount} subcontractors
-                    </div>
-                  </div>
-                </div>
-                <div className="sm:col-span-2 flex gap-2 pt-2">
-                  <Button
-                    size="sm"
-                    onClick={async () => {
-                      if (!siteId || !jobId) return
-                      setSavingInfo(true)
-                      setError(null)
-                      try {
-                        const newTitle = editForm.projectTitle.trim()
-                        const newAddress = editForm.siteAddress.trim()
-                        const titleChanged = newTitle !== (job?.title ?? '')
-                        const statusChanged = progressStatus !== (job?.status ?? '')
-                        const gateChanged = (editForm.gate.trim() || '') !== (job?.gate ?? '')
-                        if (titleChanged || statusChanged || gateChanged) {
-                          await updateJob(jobId, {
-                            title: titleChanged ? newTitle : undefined,
-                            status: statusChanged ? progressStatus : undefined,
-                            gate: gateChanged ? (editForm.gate.trim() || '') : undefined,
-                          })
-                        }
-                        if (newAddress !== (site?.address ?? '')) {
-                          await updateSite(siteId, { address: newAddress || undefined })
-                        }
-
-                        const prevSup = [...supervisorIdsMerged]
-                        const nextSup = [...new Set(editForm.supervisorIds)]
-                        const toRemove = prevSup.filter((id) => !nextSup.includes(id))
-                        const toAdd = nextSup.filter((id) => !prevSup.includes(id))
-                        for (const supId of toRemove) {
-                          await removeSupervisor(jobId, supId)
-                        }
-                        for (const supId of toAdd) {
-                          await addSupervisor(jobId, supId)
-                        }
-                        const [siteRes, jobRes] = await Promise.all([fetchSiteDetail(siteId), fetchJobDetail(jobId)])
-                        setSite(siteRes)
-                        setJob(jobRes)
-                        setProgressStatus((jobRes?.status as ProgressStatus | undefined) ?? 'on-hold')
-                        setEditingInfo(false)
-                      } catch (err: any) {
-                        setError(err?.response?.data?.error ?? err?.response?.data?.message ?? 'Failed to save')
-                      } finally {
-                        setSavingInfo(false)
-                      }
-                    }}
-                    disabled={savingInfo || !editForm.projectTitle.trim()}
-                  >
-                    {savingInfo ? 'Saving…' : 'Save'}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setEditingInfo(false)}
-                    disabled={savingInfo}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </div>
-            ) : (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="text-sm">
                   <div className="text-neutral-500 dark:text-neutral-400">Client</div>
@@ -433,7 +263,7 @@ export function ProjectDashboard() {
                 </div>
                 <div className="text-sm">
                   <div className="text-neutral-500 dark:text-neutral-400">Site address</div>
-                  <div className="text-neutral-900 dark:text-white font-medium">{site?.address ?? '—'}</div>
+                  <div className="text-neutral-900 dark:text-white font-medium">{job?.address || '—'}</div>
                 </div>
                 <div className="text-sm">
                   <div className="text-neutral-500 dark:text-neutral-400">Project</div>
@@ -458,8 +288,26 @@ export function ProjectDashboard() {
                     })()}
                   </div>
                 </div>
+                <div className="text-sm">
+                  <div className="text-neutral-500 dark:text-neutral-400">Meeting point</div>
+                  <div className="text-neutral-900 dark:text-white font-medium">{job?.meetingPoint || '—'}</div>
+                </div>
+                <div className="text-sm">
+                  <div className="text-neutral-500 dark:text-neutral-400">Nearest hospital</div>
+                  <div className="text-neutral-900 dark:text-white font-medium">{job?.nearestHospital || '—'}</div>
+                </div>
+                <div className="text-sm">
+                  <div className="text-neutral-500 dark:text-neutral-400">First aider</div>
+                  <div className="text-neutral-900 dark:text-white font-medium">
+                    {job?.firstAiderName || '—'}
+                    {job?.firstAiderPhone ? ` · ${job.firstAiderPhone}` : ''}
+                  </div>
+                </div>
+                <div className="text-sm">
+                  <div className="text-neutral-500 dark:text-neutral-400">Emergency contact</div>
+                  <div className="text-neutral-900 dark:text-white font-medium">{job?.emergencyContact || '—'}</div>
+                </div>
               </div>
-            )}
           </div>
         )}
       </Card>

@@ -480,6 +480,13 @@ model Job {
   site        Site     @relation(fields: [siteId], references: [id], onDelete: Restrict)
   status      String   @default("active") // active | completed | on-hold
   gate        String?
+  /// Project location + health & safety details (independent per job; Site holds the client's own address).
+  address          String?
+  meetingPoint     String?
+  nearestHospital  String?
+  firstAiderName   String?
+  firstAiderPhone  String?
+  emergencyContact String?
   createdById String
   createdBy   User     @relation("JobCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   createdAt   DateTime @default(now())
